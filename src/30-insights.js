@@ -181,8 +181,8 @@ function riesgosStock() {
   for (const p of terminados().filter(x => x.activo !== false && x.controla !== false && !x.combo)) {
     const e = estadoProd(p), nm = p.nombre, ag = agotaEn(p.id), cov = cobertura(p.id), hoyU = unidadesHoy(p.id);
     if (e.k === "agotado") out.push({pid: p.id, sev: "bad", t: nm + " agotado.", d: "No se puede vender hasta que llegue inventario."});
-    else if (ag && ag.dias <= 1) out.push({pid: p.id, sev: "bad", t: nm + " probablemente se agotará " + cuandoTxt(ag.fecha) + ".", d: "Quedan " + e.st + " y se venden ~" + fmtN(avgDaily(p.id), 1) + " al día."});
-    else if (ag && ag.dias <= 4) out.push({pid: p.id, sev: "warn", t: nm + " tiene aproximadamente " + fmtN(cov, 0) + " días de inventario.", d: "Podría agotarse " + cuandoTxt(ag.fecha) + "."});
+    else if (ag && ag.dias <= 1) out.push({pid: p.id, sev: "bad", pronostico: true, t: nm + " probablemente se agotará " + cuandoTxt(ag.fecha) + ".", d: "Quedan " + e.st + " y se venden ~" + fmtN(avgDaily(p.id), 1) + " al día."});
+    else if (ag && ag.dias <= 4) out.push({pid: p.id, sev: "warn", pronostico: true, t: nm + " tiene aproximadamente " + fmtN(cov, 0) + " días de inventario.", d: "Podría agotarse " + cuandoTxt(ag.fecha) + "."});
     else if (e.k === "bajo") out.push({pid: p.id, sev: "warn", t: "Solo quedan " + e.st + " unidades de " + nm + ".", d: "Está en el mínimo de " + (p.min || 0) + "."});
   }
   return out;
@@ -320,7 +320,7 @@ function estrellas() {
 function anomalias() {
   return memo("anom", () => {
     const out = [], t = S.today, hi = histInfo(), df = dowFactors();
-    if (hi.ok) {
+    if (hi.ok && false) {   // dic-2026: los dueños pidieron no ver alertas de porcentajes ni de "por debajo de lo normal" (les generan ansiedad)
       const h = new Date().getHours(), tot = histVentasDia()[t] ? histVentasDia()[t].total : 0, desde = addDays(t, -56), hs = new Array(24).fill(0); let all = 0;
       for (const v of ventasOk()) if (v.fecha >= desde && v.fecha < t) { hs[horaDe(v.t)] += v.total; all += v.total; }
       const arr = df.by[dowOf(t)] || []; if (arr.length >= 3 && all > 0 && h >= 12) {
@@ -367,7 +367,7 @@ const resumenPedido = c => { const ls = (c.lineas || []).filter(l => l && l.pid)
 function alertas() {
   return memo("alertas:" + (DS.isAdmin ? "a" : "e"), () => {
     const out = [], adm = esAdmin();
-    for (const r of riesgosStock()) out.push({sev: r.sev, tipo: "inventario", t: r.t, d: r.d, tab: "inventario", pid: r.pid});
+    for (const r of riesgosStock().filter(x => !x.pronostico || comandoModo() === "completa")) out.push({sev: r.sev, tipo: "inventario", t: r.t, d: r.d, tab: "inventario", pid: r.pid});
     for (const r of riesgosInsumos()) out.push({sev: r.sev, tipo: "inventario", t: r.t, d: r.d, tab: "inventario", pid: r.pid});
     const pend = ventasOk().filter(v => v.pend && (adm || v.fecha >= addDays(S.today, -3))).length; if (pend) out.push({sev: "warn", tipo: "caja", t: pend + (pend === 1 ? " pago digital por confirmar." : " pagos digitales por confirmar."), d: "Verifica que llegó el dinero.", tab: "caja"});
     if (adm) { const pq = difsPequenas(); if (pq.length) out.push({sev: "ok", tipo: "caja", t: pq.length === 1 ? "Una diferencia pequeña de caja sin revisar (" + fmt(pq[0].r.final) + ")." : pq.length + " diferencias pequeñas de caja sin revisar (" + fmt(sum(pq, x => x.r.final)) + " en total).", d: "Menos de " + fmt(DIF_GRANDE) + " cada una. Revísalas en Caja → Acumulado del mes cuando puedas.", tab: "caja"}); }
@@ -382,7 +382,7 @@ function alertas() {
       for (const c of cajasAbiertasViejas()) out.push({sev: "warn", tipo: "caja", t: "La caja " + ((col("dispositivos")[c.dev] || {}).nombre || c.devNombre || "") + " del " + diaCorto(c.fecha) + " sigue abierta.", d: "Cuenta el efectivo de esa caja y ciérrala; si no se usó, ciérrala con lo que tenga.", tab: "caja", act: "cerrarCaja", id: c.id});
       for (const x of anulacionesCajaCerrada(addDays(S.today, -30), S.today)) out.push({sev: "bad", tipo: "caja", t: "Se anuló " + x.venta + " (" + fmt(x.total) + ") con la caja ya cerrada.", d: "La anulación llegó al servidor después del cierre. Revisa si de verdad se hizo antes de cerrar: la plata de esa venta ya se había contado.", tab: "reportes"});
       for (const a of anomalias()) out.push({sev: a.sev, tipo: "anomalia", t: a.t, d: a.d, tab: a.ir === "hoy" ? "hoy" : a.ir === "compras" ? "compras" : a.ir === "inventario" ? "inventario" : a.ir === "cierres" ? "reportes" : "reportes", anom: true});
-      for (const a of alertasCostos().filter(x => x.tipo === "sube")) out.push({sev: a.tipo === "sube" ? "warn" : "ok", tipo: "costo", t: (a.insumo ? "El costo de " : "El costo de ") + a.p.nombre + (a.tipo === "sube" ? " aumentó " : " bajó ") + Math.round(Math.abs(a.ch) * 100) + "%.", d: a.insumo ? "Costo anterior " + fmt(a.prev) + ", nuevo " + fmt(a.nuevo) + ". Revisa precio o receta." : "Margen de " + pct(a.mPrev) + " a " + pct(a.mNuevo) + ". Revisa precio o receta.", tab: "productos", pid: a.p.id});
+      if (false) for (const a of alertasCostos().filter(x => x.tipo === "sube")) out.push({sev: a.tipo === "sube" ? "warn" : "ok", tipo: "costo", t: (a.insumo ? "El costo de " : "El costo de ") + a.p.nombre + (a.tipo === "sube" ? " aumentó " : " bajó ") + Math.round(Math.abs(a.ch) * 100) + "%.", d: a.insumo ? "Costo anterior " + fmt(a.prev) + ", nuevo " + fmt(a.nuevo) + ". Revisa precio o receta." : "Margen de " + pct(a.mPrev) + " a " + pct(a.mNuevo) + ". Revisa precio o receta.", tab: "productos", pid: a.p.id});
       const pp = proximoPuente(7); if (pp) out.push({sev: "warn", tipo: "compra", t: "Se viene fin de semana largo: " + rangoFechasTxt(pp.fechas) + ".", d: (pp.nombres.join(", ") || "Festivo") + ". Haz el pedido para los " + pp.fechas.length + " días: OLI ya pide " + Math.round(colchonFestivo() * 100) + " % más para esos días.", tab: "compras"});
       for (const a of alertasHelado()) out.push({sev: a.sev, tipo: "helado", t: a.t, d: a.d, tab: "inventario"});
       for (const x of pedidosAtrasados()) out.push({sev: "warn", tipo: "compra", t: "¿Llegó el pedido de " + resumenPedido(x.c) + "?", d: "Se pidió el " + diaCorto(x.c.fecha) + " y debía llegar el " + diaCorto(x.llega) + ". Si llegó, registra la llegada (el inventario lo necesita); si no va a llegar, cancélalo.", tab: "compras"});

@@ -8,6 +8,8 @@
    avisos que ya estaban a la vista: el equipo puede quedar en manos de un empleado. */
 const NOTI = {perm: "default", sub: null, info: null, registrada: false, verificado: false, cargando: false, revisado: false, guardando: Promise.resolve()};
 const TIPOS_NOTI = [["venta", "Cada venta"], ["anulacion", "Ventas anuladas"], ["caja", "Abrir y cerrar caja (con faltantes o sobrantes)"], ["dinero", "Plata que entra o sale de la caja"], ["problema", "Cambios que no llegan al servidor"], ["pendientes", "Lo que quedó pendiente (9 a. m.): cajas abiertas de otros días y pagos sin confirmar"], ["pedido", "Recordatorio del pedido semanal (el día límite)"]];
+// al activarlas: solo cierre/apertura de caja y plata que sale o entra (dic-2026: los dueños pidieron menos avisos). Se cambian en Ajustes → Notificaciones.
+const PREFS_NOTI_INICIO = {venta: false, anulacion: false, caja: true, dinero: true, problema: false, pendientes: false, pedido: false};
 const pushSoportado = () => { try { return !!window.OLI_PWA && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window; } catch (e) { return false; } };
 const notisPosibles = () => DS.backend === "supabase" && esAdmin();
 const b64uBytes = s => { const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
@@ -45,6 +47,7 @@ function notisHTML() {
     const inf = NOTI.info || {};
     return `<div class="notice ok" style="margin:0 0 10px">Activadas en este equipo.</div>${inf.fails ? `<div class="notice bad" style="margin:0 0 10px">Los últimos avisos no llegaron a este equipo (${esc(inf.last_error || "error")}). Prueba «Desactivar» y activarlas otra vez.</div>` : ""}<p class="small muted" style="margin:0 0 6px">Avisarme de:</p>
       ${TIPOS_NOTI.map(([k, l]) => `<label class="check"><input type="checkbox" data-act-change="notiPref" data-k="${k}" ${prefsNoti()[k] === false ? "" : "checked"}> ${l}</label>`).join("")}
+      <p class="xs muted" style="margin:6px 0 0">Marca solo lo que de verdad quieres saber al momento: todo lo demás lo ves en OLI cuando entres.</p>
       <div class="btns" style="margin-top:10px"><button class="btn ghost" data-act="probarNotis">Enviar una de prueba</button><button class="btn ghost" data-act="quitarNotis">Desactivar en este equipo</button></div>
       <p class="xs muted" style="margin-bottom:0">Lo que hagas en este mismo equipo no te llega aquí. Los avisos no llevan costos ni utilidades.</p>`;
   })();
@@ -66,7 +69,7 @@ ACT.activarNotis = async () => {
     if (sub && !mismaClave(sub, pk)) { await sub.unsubscribe().catch(() => {}); sub = null; }
     if (!sub) sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64uBytes(pk)});
     const j = sub.toJSON();
-    const r = await withTimeout(Promise.resolve(SB.client.rpc("oli_push_suscribir", {p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_dev: DEV.id, p_prefs: null})), 15000);
+    const r = await withTimeout(Promise.resolve(SB.client.rpc("oli_push_suscribir", {p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_dev: DEV.id, p_prefs: NOTI.registrada ? null : PREFS_NOTI_INICIO})), 15000);
     if (r.error) throw r.error;
     NOTI.sub = sub; NOTI.registrada = true; NOTI.verificado = true; NOTI.info = r.data || {};
     audit("NOTIS_ACTIVADAS", DEV.id, DEV.nombre || "");

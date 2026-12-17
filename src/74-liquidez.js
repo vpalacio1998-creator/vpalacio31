@@ -10,6 +10,10 @@
    equipo donde se guardó). Cada equipo con servidor guarda HIST_DIAS días de ventas y cajas: para que el total siga
    completo, hay que volver a contar la plata antes de que pase ese tiempo. */
 const saldosIni = () => { const s = col("config").saldos; return s && typeof s.t === "number" ? s : null; };   // {efectivo, cuentas, desde, t, uid}
+/* utilidades repartidas (config/repartos): plata que los dueños sacan del negocio para repartirla. Se resta de la plata que hay
+   (no es un gasto: no cambia la utilidad). Cada mes empieza con el cuadre (contar la plata) y, si quieren, se reparte lo que sobró. */
+const repartosAll = () => { const d = col("config").repartos; return d && Array.isArray(d.items) ? d.items.filter(x => x && typeof x.fecha === "string") : []; };
+const cuadresAll = () => { const d = col("config").cuadres; return d && Array.isArray(d.items) ? d.items.filter(x => x && typeof x.desde === "string") : []; };
 const enEfectivo = m => m === "Efectivo";
 const empiezaCon = (txt, pre) => String(txt || "").indexOf(pre) === 0;
 const pesosDe = v => num(String(v == null ? "" : v).replace(/[.,]\d{1,2}\s*$/, ""));   // "1.200.000,00" → 1200000: los centavos no se suman como pesos
@@ -82,8 +86,10 @@ function liquidez(rango) {                                    // rango {a, b}: s
       aCuentas += o.aCuentas; consig += o.consig; retDueno += o.retDueno; otrosRet += o.otrosRet; otrosIng += o.otrosIng;
       if (Math.abs(o.dif) >= 1) { difs += o.dif; nDifs++; } }
   }
+  let repEf = 0, repCu = 0, nRep = 0;
+  for (const r of repartosAll()) if (despues(r.fecha, r.t)) { repEf += Number(r.ef) || 0; repCu += Number(r.cu) || 0; nRep++; }
   const sEf = s ? Number(s.efectivo) || 0 : 0, sCu = s ? Number(s.cuentas) || 0 : 0;
-  const efectivo = sEf + vEf - anEf - gEf - devol + difs - consig - aCuentas, cuentas = sCu + vCu - anCu - gCu + consig + aCuentas;
+  const efectivo = sEf + vEf - anEf - gEf - devol + difs - consig - aCuentas - repEf, cuentas = sCu + vCu - anCu - gCu + consig + aCuentas - repCu;
   // compras recibidas en el mismo tiempo: se muestran, no se restan
   let compras = 0, nCompras = 0;
   for (const c of Object.values(col("compras"))) if (c && c.estado === "recibido") { const f = c.recFecha || c.fecha; if (despues(f, c.recT || c.t)) { compras += sum(c.lineas || [], l => (Number(l.costo) || 0) * (Number(l.q) || 0)) + (Number(c.iva) || 0); nCompras++; } }
@@ -93,7 +99,7 @@ function liquidez(rango) {                                    // rango {a, b}: s
   const cargando = DS.mode === "db" && ["ventas", "cajas", "anulaciones", "gastos", "config"].some(n => !DS.ready[n]);
   const incompleto = DS.mode === "db" && desde < addDays(hoy, -(HIST_DIAS - 5));   // con servidor, este equipo ya no tiene todas las ventas de ese tiempo
   return {conSaldo: !!s, saldo: s, desde, sEf, sCu, ventas: vEf + vCu, vEf, vCu, nV, anulDesp: anEf + anCu, nAn, gastos: gEf + gCu, gEf, gCu, nG,
-    devol, otrosRet, otrosIng, sinAnotar, sinAnotarF: uniq(sinAnotarF).sort(), aCuentas, difs, nDifs, consig, retDueno, pend, efectivo, cuentas, total: efectivo + cuentas, medios, compras, nCompras, abiertas, sinEnviar, cargando, incompleto};
+    devol, rep: repEf + repCu, repEf, repCu, nRep, otrosRet, otrosIng, sinAnotar, sinAnotarF: uniq(sinAnotarF).sort(), aCuentas, difs, nDifs, consig, retDueno, pend, efectivo, cuentas, total: efectivo + cuentas, medios, compras, nCompras, abiertas, sinEnviar, cargando, incompleto};
 }
 
 function liquidezHTML() {
@@ -102,11 +108,11 @@ function liquidezHTML() {
   const signo = v => v < 0 ? "− " : "", plata = v => signo(v) + fmt(Math.abs(v));
   const fila = (txt, sub, v, sg) => `<div class="row"><div class="l">${txt}${sub ? `<div class="small muted">${sub}</div>` : ""}</div><div class="r">${sg || ""}${fmt(Math.abs(v))}</div></div>`;
   const plural = (n, uno, varios) => n + " " + (n === 1 ? uno : varios);
-  const desdeTxt = L.conSaldo ? (conteoAhora(L.saldo) ? (L.saldo.desde === S.today ? "Desde hoy a las " : "Desde el " + diaMesLiq(L.desde) + " a las ") + hora(L.saldo.t) + ", cuando contaron la plata"
-      : "Desde el comienzo del " + diaMesLiq(L.desde) + ", cuando contaron la plata")
+  const desdeTxt = L.conSaldo ? (conteoAhora(L.saldo) ? (L.saldo.desde === S.today ? "Desde hoy a las " : "Desde el " + diaMesLiq(L.desde) + " a las ") + hora(L.saldo.t) + ", cuando hicieron el cuadre"
+      : "Desde el comienzo del " + diaMesLiq(L.desde) + ", cuando hicieron el cuadre")
     : "Desde el " + diaMesLiq(L.desde) + " · con lo que está registrado en OLI";
-  const ayudaTxt = (L.conSaldo ? "Es la plata que debería tener el negocio: la que contaron, " : "Es lo que se vendió ") + (L.conSaldo ? "más lo que se vendió, " : "") + "menos todos los gastos pagados (también los que se pagan desde la caja) y las devoluciones a clientes, "
-    + "más o menos lo que sobró o faltó al cerrar caja. No resta el costo de lo vendido, ni las compras (OLI no sabe si ya se pagaron), ni los retiros del dueño: esa plata sigue siendo del negocio aunque cambie de lugar. "
+  const ayudaTxt = (L.conSaldo ? "Es la plata que debería tener el negocio: la que contaron en el cuadre, " : "Es lo que se vendió ") + (L.conSaldo ? "más lo que se vendió, " : "") + "menos todos los gastos pagados (también los que se pagan desde la caja), las devoluciones a clientes y las utilidades repartidas, "
+    + "más o menos lo que sobró o faltó al cerrar caja. No resta el costo de lo vendido, ni las compras (OLI no sabe si ya se pagaron), ni los retiros del dueño desde la caja: esa plata sigue siendo del negocio aunque cambie de lugar (si fue reparto, anótenlo en «Repartir utilidades»). "
     + "Las comisiones del datáfono y de las apps no se descuentan.";
   const medios = Object.entries(L.medios).filter(([, x]) => x.entro || x.salio).sort((a, b) => (b[1].entro - b[1].salio) - (a[1].entro - a[1].salio));
   const viejas = L.abiertas.filter(c => c.fecha < S.today);
@@ -126,6 +132,7 @@ function liquidezHTML() {
     ${fila("− Gastos pagados", L.nG ? plural(L.nG, "gasto", "gastos") + ", también los pagados desde la caja" : "No hay gastos registrados", L.gastos, "− ")}
     ${L.devol ? fila("− Devoluciones a clientes", "“Sacar dinero” → “Devolución a cliente”", L.devol, "− ") : ""}
     ${L.difs ? fila(L.difs < 0 ? "− Faltó al cerrar caja" : "+ Sobró al cerrar caja", plural(L.nDifs, "cierre", "cierres") + " con diferencia", L.difs, L.difs < 0 ? "− " : "") : ""}
+    ${L.rep ? fila("− Utilidades repartidas", plural(L.nRep, "reparto", "repartos") + (L.repEf && L.repCu ? " · efectivo " + fmt(L.repEf) + " · cuentas " + fmt(L.repCu) : L.repCu ? " · de las cuentas" : " · del efectivo"), L.rep, "− ") : ""}
     <div class="row"><div class="l"><b>= ${L.conSaldo ? "Plata que debería haber" : "Lo vendido menos lo gastado"}</b></div><div class="r" style="color:${neg ? "var(--danger)" : "var(--marca-d)"}">${plata(L.total)}</div></div>
     ${medios.length || L.consig ? `<details class="liq-det"><summary>Ver por medio de pago</summary><p class="xs muted" style="margin:0 0 4px">Lo que entró y salió por cada medio${L.conSaldo ? ", sin la plata que contaron" : ""}${L.difs ? " ni lo que faltó o sobró al cerrar caja" : ""}.</p>
       ${medios.map(([m, x]) => `<div class="row"><div class="l">${esc(m)}<div class="small muted">${x.entro ? "Entró " + fmt(x.entro) : ""}${x.entro && x.salio ? " · " : ""}${x.salio ? "salió " + fmt(x.salio) : ""}</div></div><div class="r">${plata(x.entro - x.salio)}</div></div>`).join("")}
@@ -135,28 +142,61 @@ function liquidezHTML() {
     ${L.incompleto ? `<div class="notice bad" style="margin-top:12px">${L.conSaldo ? `<b>Vuelvan a contar la plata.</b> La cuenta empieza el ${esc(diaMesLiq(L.desde))} y este equipo solo guarda los últimos ${HIST_DIAS} días de ventas: ya falta información.` : `Este equipo guarda los últimos ${HIST_DIAS} días de ventas: lo de antes no está en esta cuenta.`}</div>` : ""}
     ${L.sinAnotar ? `<div class="notice" style="margin-top:12px">Al cerrar caja (${esc(L.sinAnotarF.map(diaMesLiq).join(", "))}) faltaron ${fmt(L.sinAnotar)} marcados como «Gasto sin anotar»: aquí no se restan. Si ese gasto todavía no está en Dinero, anótenlo en «Registrar gasto»; si ya lo anotaron, no hagan nada más.</div>` : ""}
     ${L.otrosRet || L.otrosIng ? `<p class="small muted" style="margin:10px 0 0">${L.otrosRet ? "Salieron " + fmt(L.otrosRet) + " de la caja" : ""}${L.otrosRet && L.otrosIng ? " y entraron " + fmt(L.otrosIng) : L.otrosIng ? "Entraron " + fmt(L.otrosIng) + " a la caja" : ""} por «Otro»: no se suman ni se restan porque no se sabe qué fue. Si fue un pago, anótenlo como gasto (una sola vez); si la plata ya no está, vuelvan a contar.</p>` : ""}
-    ${L.retDueno ? `<p class="small muted" style="margin:10px 0 0">El dueño sacó ${fmt(L.retDueno)} de la caja en este tiempo y aquí se sigue contando como plata del negocio. Si se usó en algo del negocio, anótenlo como gasto; si ya no está (por ejemplo, fue para algo personal), vuelvan a contar la plata.</p>` : ""}
+    ${L.retDueno ? `<p class="small muted" style="margin:10px 0 0">El dueño sacó ${fmt(L.retDueno)} de la caja en este tiempo y aquí se sigue contando como plata del negocio. Si se usó en algo del negocio, anótenlo como gasto; si fue para repartir, anótenlo en «Repartir utilidades».</p>` : ""}
     ${L.nCompras ? `<p class="small muted" style="margin:10px 0 0">Compras recibidas en este tiempo: ${fmt(L.compras)} (${L.nCompras}). No se restan porque OLI no sabe si ya se pagaron: si ya las pagaron y no las anotaron como gasto, anótenlas como gasto.</p>` : ""}
-    <div class="btns" style="margin-top:12px"><button class="btn ${L.conSaldo ? "ghost" : "pri"} sm" data-act="contarPlata">${ic("moneda", 16)} ${L.conSaldo ? "Volver a contar la plata" : "Anotar la plata que tenemos"}</button></div>
+    ${L.conSaldo && L.saldo.desde.slice(0, 7) < S.today.slice(0, 7) ? `<div class="notice" style="margin-top:12px"><b>Empezó un mes nuevo.</b> Hagan el cuadre: cuenten la plata y anótenla. Si van a repartir utilidades, háganlo después del cuadre. Así cada mes empieza limpio y no se arrastra nada.</div>` : ""}
+    <div class="btns" style="margin-top:12px"><button class="btn ${L.conSaldo && L.saldo.desde.slice(0, 7) === S.today.slice(0, 7) ? "ghost" : "pri"} sm" data-act="contarPlata">${ic("moneda", 16)} Hacer el cuadre del mes</button><button class="btn ghost sm" data-act="repartir">${ic("moneda", 16)} Repartir utilidades</button></div>
   </div>`;
 }
 const diaMesLiq = f => parse(f).toLocaleDateString("es-CO", {day: "numeric", month: "long"});
 
 /* ---------- contar la plata (punto de partida) ---------- */
 ACT.contarPlata = () => { const L = liquidez(), conMin = DS.mode === "db";
-  abrir(() => head("¿Cuánta plata tienen?") + `<p style="margin-top:0">Cuenten el efectivo (lo de las cajas y lo guardado) y miren cuánto hay en el banco, Nequi y Daviplata. Desde ese momento, OLI suma lo que se venda y resta los gastos. Antes de guardar, anoten los gastos que ya pagaron y no han registrado.</p>
+  const cs = cuadresAll().slice(-4).reverse();
+  abrir(() => head("Cuadre del mes") + `<p style="margin-top:0">Háganlo cada mes (por ejemplo el 30 o el 1). Cuenten el efectivo (lo de las cajas y lo guardado) y miren cuánto hay en el banco, Nequi y Daviplata. Desde ahí OLI empieza la cuenta del mes otra vez: lo de antes ya no se arrastra. Antes de guardar, anoten los gastos que ya pagaron y no han registrado.</p>
+  ${cs.length ? `<details style="margin:0 0 10px"><summary class="small" style="font-weight:700;min-height:40px;display:flex;align-items:center;cursor:pointer">Cuadres anteriores</summary>${cs.map(c => { const d = (Number(c.ef) || 0) + (Number(c.cu) || 0) - (Number(c.espEf) || 0) - (Number(c.espCu) || 0); return `<div class="row" style="padding:6px 0"><div class="l small">${esc(diaMesLiq(c.desde))}<div class="xs muted">Contaron ${fmt((Number(c.ef) || 0) + (Number(c.cu) || 0))}${c.conEsp ? " · OLI decía " + fmt((Number(c.espEf) || 0) + (Number(c.espCu) || 0)) : ""}</div></div><div class="r small">${c.conEsp ? (Math.abs(d) < 1 ? "Cuadró" : (d < 0 ? "Faltó " : "Sobró ") + fmt(Math.abs(d))) : ""}</div></div>`; }).join("")}</details>` : ""}
   ${L.abiertas.length ? `<div class="notice" style="margin:0 0 10px">Hay ${L.abiertas.length === 1 ? "una caja abierta" : L.abiertas.length + " cajas abiertas"}: guarden apenas terminen de contar, sin vender en el medio.</div>` : ""}
   <label class="f" for="lq-ef">Efectivo</label><input class="in money" id="lq-ef" inputmode="numeric" placeholder="$0">${L.conSaldo ? `<p class="xs muted" style="margin:4px 0 0">Según OLI debería haber ${esc(fmt(L.efectivo))}.</p>` : ""}
   <label class="f" for="lq-cu">En cuentas (banco, Nequi, Daviplata…)</label><input class="in money" id="lq-cu" inputmode="numeric" placeholder="$0">${L.conSaldo ? `<p class="xs muted" style="margin:4px 0 0">Según OLI debería haber ${esc(fmt(L.cuentas))}.</p>` : ""}
   <details style="margin:12px 0"><summary class="small" style="font-weight:700;min-height:40px;display:flex;align-items:center;cursor:pointer">La contaron al empezar un día (antes de vender)</summary><label class="f" for="lq-f">¿Qué día?</label><input class="in" type="date" id="lq-f" max="${S.today}"${conMin ? ` min="${addDays(S.today, -(HIST_DIAS - 5))}"` : ""}><p class="xs muted" style="margin:4px 0 0">OLI sumará todo lo vendido y restará los gastos desde el comienzo de ese día.</p></details>
-  <button class="btn pri xl wide" data-act="doContarPlata">GUARDAR</button>${L.conSaldo ? `<button class="btn ghost sm" style="margin-top:10px" data-act="quitarSaldos">Quitar lo que anotamos</button>` : ""}`); };
+  <button class="btn pri xl wide" data-act="doContarPlata">GUARDAR EL CUADRE</button>${L.conSaldo ? `<button class="btn ghost sm" style="margin-top:10px" data-act="quitarSaldos">Quitar lo que anotamos</button>` : ""}`); };
 ACT.doContarPlata = async () => {
   const ef = $("#lq-ef").value.trim(), cu = $("#lq-cu").value.trim(), f = ($("#lq-f") || {}).value || "";
   if (!ef || !cu) { toast(!ef ? "Escribe cuánto efectivo hay (si no hay, escribe 0)." : "Escribe cuánto hay en cuentas (si no hay, escribe 0).", true); return; }
   if (f && (f > S.today || (DS.mode === "db" && f < addDays(S.today, -(HIST_DIAS - 5))))) { toast(f > S.today ? "La fecha no puede ser futura." : "Elige un día de los últimos " + (HIST_DIAS - 5) + " días.", true); return; }
   const desde = f || S.today, t = f ? parse(f).getTime() : Date.now();   // con fecha: al comienzo de ese día; sin fecha: ahora
-  await guardar(async () => { await guardarSaldos({efectivo: Math.max(0, pesosDe(ef)), cuentas: Math.max(0, pesosDe(cu)), desde, t}); cerrar(); draw(); }, "Listo: desde aquí OLI lleva la cuenta");
+  const L = liquidez();
+  await guardar(async () => { await guardarSaldos({efectivo: Math.max(0, pesosDe(ef)), cuentas: Math.max(0, pesosDe(cu)), desde, t}, L); cerrar(); draw(); }, "Cuadre guardado: desde aquí empieza la cuenta del mes");
 };
 ACT.quitarSaldos = async () => { if (await confirmar({titulo: "¿Quitar la plata que anotaron?", texto: "OLI volverá a contar solo desde lo registrado. Quedará anotado en la auditoría.", si: "Sí, quitar", no: "No", peligro: true})) await guardar(async () => { await quitarSaldos(); draw(); }, "Listo"); };
-async function guardarSaldos(o) { exigirAdmin(); await put("config", "saldos", {efectivo: o.efectivo, cuentas: o.cuentas, desde: o.desde, t: o.t, guardado: Date.now(), uid: uidActual()}); audit("PLATA_CONTADA", "saldos", "Efectivo " + fmt(o.efectivo) + " · cuentas " + fmt(o.cuentas) + " · desde " + o.desde); }
+async function guardarSaldos(o, L) { exigirAdmin(); await put("config", "saldos", {efectivo: o.efectivo, cuentas: o.cuentas, desde: o.desde, t: o.t, guardado: Date.now(), uid: uidActual()}); audit("PLATA_CONTADA", "saldos", "Efectivo " + fmt(o.efectivo) + " · cuentas " + fmt(o.cuentas) + " · desde " + o.desde);
+  // historial de cuadres: lo que contaron contra lo que OLI decía que debía haber (si ya había un cuadre antes)
+  const conEsp = !!(L && L.conSaldo), item = {id: "cu" + newId(), t: Date.now(), desde: o.desde, ef: o.efectivo, cu: o.cuentas, conEsp, espEf: conEsp ? Math.round(L.efectivo) : 0, espCu: conEsp ? Math.round(L.cuentas) : 0, uid: uidActual()};
+  await put("config", "cuadres", {items: cuadresAll().concat([item]).slice(-36)}); }
+
+/* ---------- repartir utilidades ---------- */
+ACT.repartir = () => { const L = liquidez(), s = saldosIni(), mes = S.today.slice(0, 7), rs = repartosAll().filter(r => r.fecha.slice(0, 7) === mes).sort((a, b) => b.t - a.t);
+  abrir(() => head("Repartir utilidades") + `<p style="margin-top:0">Anoten la plata que sacan del negocio para repartirla entre ustedes. Se resta de la plata que hay. No es un gasto: no cambia la utilidad.</p>
+  ${!s ? `<div class="notice" style="margin:0 0 10px">Primero hagan el cuadre del mes (contar la plata): así OLI sabe desde cuánto restar.</div>` : ""}
+  <div class="kpis k2" style="margin:0 0 6px"><div class="kpi"><span>Hay en efectivo</span><b>${fmt(Math.max(0, L.efectivo))}</b></div><div class="kpi"><span>Hay en cuentas</span><b>${fmt(Math.max(0, L.cuentas))}</b></div></div>
+  <button class="btn ghost sm" data-act="repartirTodo" data-ef="${Math.max(0, Math.round(L.efectivo))}" data-cu="${Math.max(0, Math.round(L.cuentas))}">Sacar todo (dejar en $0)</button>
+  <label class="f" for="rp-ef">Sale del efectivo</label><input class="in money" id="rp-ef" inputmode="numeric" placeholder="$0">
+  <label class="f" for="rp-cu">Sale de las cuentas (banco, Nequi…)</label><input class="in money" id="rp-cu" inputmode="numeric" placeholder="$0">
+  <label class="f" for="rp-f">¿Qué día?</label><input class="in" type="date" id="rp-f" value="${S.today}" max="${S.today}"${s ? ` min="${esc(s.desde)}"` : ""}>
+  <label class="f" for="rp-n">Nota (opcional)</label><input class="in plain" id="rp-n" placeholder="Ej: utilidades de noviembre">
+  <button class="btn pri xl wide" style="margin-top:14px" data-act="doRepartir">GUARDAR</button>
+  ${rs.length ? `<h3 style="font-size:15px;margin:16px 0 4px">Repartos de este mes</h3>${rs.map(r => `<div class="row" style="padding:6px 0"><div class="l small">${esc(diaMesLiq(r.fecha))}${r.nota ? " · " + esc(r.nota) : ""}<div class="xs muted">${r.ef ? "Efectivo " + fmt(r.ef) : ""}${r.ef && r.cu ? " · " : ""}${r.cu ? "Cuentas " + fmt(r.cu) : ""}</div></div><div class="r small">${fmt((Number(r.ef) || 0) + (Number(r.cu) || 0))}</div><button class="btn ghost sm" data-act="quitarReparto" data-id="${esc(r.id)}" aria-label="Quitar reparto">${ic("x", 16)}</button></div>`).join("")}` : ""}`); };
+ACT.repartirTodo = (el, d) => { const a = $("#rp-ef"), b = $("#rp-cu"); if (a) a.value = fmt(Number(d.ef) || 0); if (b) b.value = fmt(Number(d.cu) || 0); };
+ACT.doRepartir = async () => {
+  const ef = Math.max(0, pesosDe($("#rp-ef").value)), cu = Math.max(0, pesosDe($("#rp-cu").value)), f = $("#rp-f").value || S.today, s = saldosIni();
+  if (!ef && !cu) { toast("Escribe cuánto sale del efectivo o de las cuentas.", true); return; }
+  if (f > S.today) { toast("La fecha no puede ser futura.", true); return; }
+  if (s && f < s.desde) { toast("La fecha no puede ser antes del último cuadre (" + diaMesLiq(s.desde) + ").", true); return; }
+  const L = liquidez(); if ((ef > Math.max(0, L.efectivo) + 1 || cu > Math.max(0, L.cuentas) + 1) && !(await confirmar({titulo: "Según OLI no hay tanta plata", texto: "OLI calcula " + fmt(Math.max(0, L.efectivo)) + " en efectivo y " + fmt(Math.max(0, L.cuentas)) + " en cuentas. Si de verdad hay más, conviene hacer primero el cuadre del mes. ¿Anotar el reparto igual?", si: "Sí, anotarlo", no: "No"}))) return;
+  const t = f === S.today ? Date.now() : parse(f).getTime() + 23 * 3600000;   // un día pasado: al final de ese día (después del cuadre)
+  await guardar(async () => { await guardarReparto({ef, cu, fecha: f, t, nota: $("#rp-n").value.trim()}); cerrar(); draw(); }, "Reparto anotado");
+};
+ACT.quitarReparto = async (el, d) => { if (await confirmar({titulo: "¿Quitar este reparto?", texto: "La plata vuelve a contarse como del negocio. Quedará anotado en la auditoría.", si: "Sí, quitar", no: "No", peligro: true})) await guardar(async () => { await quitarReparto(d.id); cerrar(); draw(); }, "Reparto quitado"); };
+async function guardarReparto(o) { exigirAdmin(); const it = Object.assign({id: "rp" + newId(), uid: uidActual(), guardado: Date.now()}, o); await put("config", "repartos", {items: repartosAll().concat([it])}); audit("UTILIDADES_REPARTIDAS", it.id, "Efectivo " + fmt(o.ef) + " · cuentas " + fmt(o.cu) + " · " + o.fecha + (o.nota ? " · " + o.nota : "")); }
+async function quitarReparto(id) { exigirAdmin(); await put("config", "repartos", {items: repartosAll().filter(r => r.id !== id)}); audit("REPARTO_QUITADO", id, ""); }
 async function quitarSaldos() { exigirAdmin(); await remove("config", "saldos"); audit("PLATA_CONTADA_QUITADA", "saldos", ""); }

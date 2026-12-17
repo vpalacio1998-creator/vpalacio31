@@ -123,6 +123,11 @@ async function toggleChecklist(grupo, k) {
 }
 
 /* ---------- inventario ---------- */
+async function registrarNovedad(txt) {
+  txt = String(txt || "").trim(); if (!txt) throw new Error("Escribe qué pasó."); const f = S.today, id = cajaId(f), cur = col("mermas")[id] || {fecha: f, dev: DEV.id, items: []};
+  await put("mermas", id, Object.assign({}, cur, {items: cur.items.concat([{id: newId(), t: Date.now(), pid: "", q: 1, motivo: "Novedad", obs: txt.slice(0, 500), uid: uidActual(), nota: true}])}));   // q: 1 porque el servidor pide cantidad; sin producto no toca el inventario
+  audit("NOVEDAD", "", txt.slice(0, 120));
+}
 async function registrarMerma(pid, q, motivo, obs) {
   if (!(q > 0)) throw new Error("Escribe la cantidad."); const f = S.today, id = cajaId(f), cur = col("mermas")[id] || {fecha: f, dev: DEV.id, items: []};
   await put("mermas", id, Object.assign({}, cur, {items: cur.items.concat([{id: newId(), t: Date.now(), pid, q, motivo, obs: obs || "", uid: uidActual()}])}));
@@ -225,6 +230,11 @@ async function gastoDeCaja(c, monto, cat, desc) {
   return ajustarCaja(c, {tipo: "gasto", monto, gasto: gid});
 }
 async function guardarGasto(g) { exigirAdmin(); const id = g.id || "g" + newId(), data = Object.assign({estado: "registrado", uid: uidActual(), t: Date.now()}, g); delete data.id; await put("gastos", id, data); audit("GASTO", id, g.cat + " · " + fmt(g.valor)); return id; }   // sin "id: undefined": en este equipo taparía el id del gasto
+async function cambiarFechaGasto(id, fecha) {
+  exigirAdmin(); const g = col("gastos")[id]; if (!g) throw new Error("Ese gasto ya no está.");
+  const data = Object.assign({}, g, {fecha}); delete data.antesConteo; delete data.sede;   // el aviso "ya estaba pagado al contar" era para el día de antes
+  await put("gastos", id, data); audit("GASTO_FECHA", id, (g.cat || "") + " · " + fmt(g.valor) + " · " + g.fecha + " → " + fecha);
+}
 async function borrarGasto(id) {
   exigirAdmin(); await remove("gastos", id); audit("GASTO_BORRADO", id, "");
   // si ese gasto explicaba una diferencia de caja, ese ajuste se deshace (así lo ven también los equipos de caja, que no leen los gastos)

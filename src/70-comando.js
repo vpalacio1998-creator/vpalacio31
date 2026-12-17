@@ -24,8 +24,9 @@ async function nombresServidor() {
   } catch (e) {} finally { NOMBRES_SB.cargando = false; }
 }
 function olvidarNombres() { for (const k of Object.keys(NAMES)) delete NAMES[k]; NOMBRES_SB.org = null; NOMBRES_SB.t = 0; NOMBRES_SB.lista = null; }
-const comandoModo = () => { try { return localStorage.getItem("oli-home") || "completa"; } catch (e) { return "completa"; } };
-ACT.modoHome = (el, d) => { try { localStorage.setItem("oli-home", d.v); } catch (e) {} draw(); };
+// dic-2026: el inicio empieza sencillo (lo que entra y lo que sale); "Completa" muestra todo el análisis. Clave nueva para que todos arranquen en sencillo.
+const comandoModo = () => { try { return localStorage.getItem("oli-home2") || "resumida"; } catch (e) { return "resumida"; } };
+ACT.modoHome = (el, d) => { try { localStorage.setItem("oli-home2", d.v); } catch (e) {} draw(); };
 ACT.comp = (el, d) => { S.comp = d.v; draw(); };
 S.comp = "dow";
 
@@ -46,7 +47,7 @@ function bEncabezado() {
   const nm = (DS.nombre || "").split(" ")[0], ult = Math.max(DS.lastRemote || 0, SYNC.ultima || 0), off = DS.mode === "db" && !SYNC.online;
   return `<div class="full" style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap"><div><div class="muted small">${diaLargo(S.today)} · <span id="reloj">${hora(Date.now())}</span></div><h2 style="margin:2px 0 0">${saludo()}${nm ? ", " + esc(nm) : ""} 🌱</h2><div class="muted small">Así va OLI hoy</div></div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${off ? `<span class="pill warn">${ic("alerta", 14)} Sin conexión</span>` : `<span class="pill ok"><span class="dot"></span>EN TIEMPO REAL</span>`}
-    <div class="seg"><button data-act="modoHome" data-v="resumida" aria-pressed="${comandoModo() === "resumida"}">Resumida</button><button data-act="modoHome" data-v="completa" aria-pressed="${comandoModo() === "completa"}">Completa</button></div></div></div>
+    <div class="seg"><button data-act="modoHome" data-v="resumida" aria-pressed="${comandoModo() === "resumida"}">Sencilla</button><button data-act="modoHome" data-v="completa" aria-pressed="${comandoModo() === "completa"}">Completa</button></div></div></div>
     ${off ? `<div class="full notice">Estás viendo el último estado recibido${ult ? " (" + haceTxt(ult) + ")" : ""}. Los números pueden no incluir las ventas más recientes.</div>` : ""}`;
 }
 function bEstado() {
@@ -157,6 +158,32 @@ function bFinde() {
   return `<div class="card" style="${fuerte && pf.enRiesgo.length ? "border:2px solid var(--marca)" : ""}"><h3>${ic("rayo", 18)} Preparar fin de semana</h3><div class="kpis" style="grid-template-columns:repeat(2,1fr)"><div class="kpi"><span>Demanda esperada</span><b>${up != null ? (up >= 0 ? "+" : "") + Math.round(up * 100) + "%" : "–"}</b><small>vs un día normal</small></div><div class="kpi"><span>Riesgo de agotarse</span><b>${pf.enRiesgo.length}</b><small>productos</small></div><div class="kpi"><span>Compra recomendada</span><b>${cr ? fmtK(cr) : prod2 + " uds"}</b></div><div class="kpi"><span>Ventas esperadas</span><b>${fmtK(pf.ventasEsp)}</b></div></div><button class="btn ${fuerte && pf.enRiesgo.length ? "pri" : "ghost"} sm" style="margin-top:8px" data-act="finde">VER PLAN DEL FIN DE SEMANA</button></div>`;
 }
 ACT.finde = () => { S.comprasTab = "finde"; irA("compras"); };
+/* ---- inicio sencillo: lo que entró y lo que salió (hoy y en el mes), y la utilidad neta solo si la piden ---- */
+S.verUtil = false;
+ACT.verUtil = () => { S.verUtil = !S.verUtil; draw(); };
+ACT.irBalance = () => { S.verBalance = true; irA("finanzas"); };
+function bFlujo() {
+  const t = S.today, m0 = firstOfMonth(t), H = liquidez({a: t, b: t}), M = liquidez({a: m0, b: t}), signo = v => (v < 0 ? "− " : "") + fmt(Math.abs(v));
+  if (H.cargando) return `<div class="full card"><h3>Lo que entra y lo que sale</h3><p class="muted" style="margin:0">Cargando ventas y gastos…</p></div>`;
+  const bloque = (tit, L) => { const sale = L.gastos + L.devol, queda = L.ventas - sale; return `<div><div class="muted small" style="font-weight:700;letter-spacing:.05em;margin-bottom:4px">${tit}</div>
+    <div class="row"><span>Entró <span class="small muted">(ventas)</span></span><b>${fmt(L.ventas)}</b></div>
+    <div class="row"><span>Salió <span class="small muted">(gastos y pagos)</span></span><b>${sale ? "− " + fmt(sale) : fmt(0)}</b></div>
+    <div class="row"><span><b>Quedó</b></span><b style="font-size:20px;color:${queda < 0 ? "var(--danger)" : "var(--marca-d)"}">${signo(queda)}</b></div>
+    ${L.rep ? `<div class="row"><span class="small muted">Utilidades repartidas</span><span class="small">${fmt(L.rep)}</span></div>` : ""}</div>`; };
+  let util = "";
+  if (S.verUtil) { const f = finanzas(m0, t);
+    util = `<div style="background:var(--marca-soft);border-radius:12px;padding:14px;margin-top:12px"><div class="small" style="font-weight:700;letter-spacing:.05em;color:var(--marca-d)">UTILIDAD NETA DEL MES</div>
+      <div class="row"><span>Ventas</span><b>${fmt(f.ventas)}</b></div><div class="row"><span>− Lo que costó lo vendido</span><b>${fmt(f.cogs)}</b></div><div class="row"><span>− Gastos del negocio</span><b>${fmt(f.gastos + f.devol)}</b></div>
+      <div class="row"><span><b>= Utilidad neta</b></span><b style="font-size:22px;color:${f.utilidad < 0 ? "var(--danger)" : "var(--marca-d)"}">${signo(f.utilidad)}</b></div>
+      <p class="xs muted" style="margin:6px 0 0">Es lo que de verdad ganó el negocio este mes. Es distinto de “Quedó”: la materia prima se cuenta según lo que se vendió, no cuando se compró.</p>
+      <button class="lnk" style="margin-top:6px" data-act="irBalance">Ver el balance de utilidad completo</button></div>`; }
+  return `<div class="full card" style="padding:18px"><h3 style="margin-top:0">Lo que entra y lo que sale</h3><div class="two" style="gap:20px">${bloque("HOY", H)}${bloque("ESTE MES", M)}</div>
+    <div class="btns" style="margin-top:12px"><button class="btn ${S.verUtil ? "pri" : "ghost"} sm" data-act="verUtil">${S.verUtil ? "Ocultar la utilidad neta" : "Ver la utilidad neta del mes"}</button><button class="btn ghost sm" data-act="ir" data-r="finanzas">${ic("moneda", 16)} Plata y gastos</button></div>${util}</div>`;
+}
+function bNovedades() {
+  const ns = novedadesAll().filter(n => n.fecha >= addDays(S.today, -6)).slice(0, 8); if (!ns.length) return ""; pedirNombres(ns.map(n => n.uid));
+  return `<div class="full card"><h3>${ic("merma", 18)} Novedades de la semana</h3>${ns.map(n => { const p = n.pid ? prod(n.pid) : null; return `<div class="row" style="align-items:flex-start;padding:8px 0"><div class="l" style="flex:1"><b>${esc(n.obs || n.motivo || "")}</b>${p ? `<div class="small">${esc(p.nombre)} × ${fmtN(Number(n.q) || 0, 0)} · ${esc(n.motivo || "")}</div>` : ""}<div class="xs muted">${n.fecha === S.today ? "Hoy" : diaCorto(n.fecha)} ${hora(n.t)}${nombreDe(n.uid) ? " · " + esc(nombreDe(n.uid)) : ""}</div></div></div>`; }).join("")}</div>`;
+}
 function bProductos() {
   const e = estrellas(), t = S.today, hoyR = rentabilidad(t, t).sort((a, b) => b.uds - a.uds)[0], mes = rentabilidad(addDays(t, -29), t).filter(r => r.ing > 0).sort((a, b) => b.util - a.util).slice(0, 5), pb = problematico();
   const ch = (ico, tit, p, sub) => p ? `<div class="row" style="padding:8px 0"><span>${ic(ico, 18)} <span class="small muted">${tit}</span></span><b>${esc(typeof p === "string" ? p : nombreCorto(p))}${sub ? ` <span class="small muted">${sub}</span>` : ""}</b></div>` : "";
@@ -204,7 +231,7 @@ function bResumen() {
 }
 ACT.copiarResumen = async () => { const txt = resumenTexto(resumenDia()); try { await navigator.clipboard.writeText(txt); toast("Resumen copiado"); } catch (e) { abrir(() => head("Resumen") + `<textarea class="in" readonly style="min-height:220px">${esc(txt)}</textarea>`); } };
 function bAcciones() {
-  return `<div class="full"><div class="btns" style="gap:10px"><button class="btn pri" data-act="ir" data-r="vender">${ic("plus", 18)} Nueva venta</button><button class="btn ghost" data-act="nuevoProducto">${ic("plus", 18)} Producto</button><button class="btn ghost" data-act="nuevaCompra">${ic("compras", 18)} Compra</button><button class="btn ghost" data-act="nuevoGasto">${ic("finanzas", 18)} Gasto</button><button class="btn ghost" data-act="ir" data-r="caja">${ic("caja", 18)} Caja</button><button class="btn ghost" data-act="merma">${ic("merma", 18)} Pérdida</button><button class="btn ghost" data-act="ir" data-r="reportes">${ic("descargar", 18)} Informe</button></div></div>`;
+  return `<div class="full"><div class="btns" style="gap:10px"><button class="btn pri" data-act="ir" data-r="vender">${ic("plus", 18)} Nueva venta</button><button class="btn ghost" data-act="nuevoProducto">${ic("plus", 18)} Producto</button><button class="btn ghost" data-act="nuevaCompra">${ic("compras", 18)} Compra</button><button class="btn ghost" data-act="nuevoGasto">${ic("finanzas", 18)} Gasto</button><button class="btn ghost" data-act="ir" data-r="caja">${ic("caja", 18)} Caja</button><button class="btn ghost" data-act="novedad">${ic("merma", 18)} Novedad</button><button class="btn ghost" data-act="ir" data-r="reportes">${ic("descargar", 18)} Informe</button></div></div>`;
 }
 const puestaEnMarcha = () => `<div class="card" style="border-color:var(--marca);border-width:2px"><h3 style="margin-top:0">${ic("paleta", 20)} Deja OLI lista en un minuto</h3><p class="muted" style="margin-top:-4px">Todavía no hay productos. Elige cómo empezar:</p>
   <div class="btns"><button class="btn pri xl" data-act="empezarOLI">${ic("paleta", 20)} Cargar el catálogo de OLI</button><button class="btn ghost xl" data-act="cargarDemo">${ic("analisis", 20)} Explorar con datos de demostración</button><button class="btn ghost" data-act="nuevoProducto">${ic("plus", 18)} Agregar un producto</button></div>
@@ -212,15 +239,16 @@ const puestaEnMarcha = () => `<div class="card" style="border-color:var(--marca)
 VIEWS.hoy = () => {
   if (!prods().length) return bEncabezado() + puestaEnMarcha();
   const comp = comandoModo() === "completa", cajaProblema = cajasAll().some(c => c.fecha >= addDays(S.today, -1) && cajaEstado(c) === "cerrada" && (r => r && !r.revisada && Math.abs(r.final) >= 1000)(difCierre(c))), findeFuerte = [4, 5, 6].includes(dowOf(S.today)) && histInfo().ok;
+  if (!comp) return `<div class="cc">${[bEncabezado(), bFlujo(), cajaProblema ? bCaja() : "", bNovedades(), bAcciones()].join("")}</div>`;   // sencilla: lo básico
   const partes = [bEncabezado(), bEstado(), bAtencion()];
   if (cajaProblema) partes.push(bCaja());
   partes.push(bDinero(), bHacer());
-  if (comp) { if (findeFuerte) partes.push(bFinde()); partes.push(bAhora(), bInventario(), bCompra(), bPrepara()); if (!findeFuerte) partes.push(bFinde()); if (!cajaProblema) partes.push(bCaja()); partes.push(bEquipo(), bProductos(), bVentasHora(), bPerdidas(), bDetecto()); }
-  else partes.push(bInventario(), cajaProblema ? "" : bCaja());
-  partes.push(bResumen(), bAcciones());
+  if (findeFuerte) partes.push(bFinde()); partes.push(bAhora(), bInventario(), bCompra(), bPrepara()); if (!findeFuerte) partes.push(bFinde()); if (!cajaProblema) partes.push(bCaja()); partes.push(bEquipo(), bProductos(), bVentasHora(), bPerdidas(), bDetecto());
+  partes.push(bNovedades(), bResumen(), bAcciones());
   return `<div class="cc">${partes.join("")}</div>`;
 };
 /* actualiza horas relativas y el reloj sin volver a dibujar */
 setInterval(() => { const r = $("#reloj"); if (r) r.textContent = hora(Date.now()); document.querySelectorAll("[data-ts]").forEach(e => { e.textContent = haceTxt(Number(e.dataset.ts)); }); }, 5000);
 /* aviso en vivo cuando otro dispositivo registra una venta */
-window.onNuevaVenta = (v, d) => { if (!esAdmin()) return; pedirNombres([v.uid || d.uid]); toast("Nueva venta: " + fmt(v.total) + " · " + v.m + (nombreDe(v.uid || d.uid) ? " · " + nombreDe(v.uid || d.uid) : "")); };
+// dic-2026: sin aviso por cada venta (los dueños pidieron menos alertas)
+window.onNuevaVenta = (v, d) => { if (!esAdmin() || true) return; pedirNombres([v.uid || d.uid]); toast("Nueva venta: " + fmt(v.total) + " · " + v.m + (nombreDe(v.uid || d.uid) ? " · " + nombreDe(v.uid || d.uid) : "")); };

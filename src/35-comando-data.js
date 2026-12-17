@@ -118,8 +118,7 @@ function estadoGeneral() {
     const al = alertas(), bad = al.filter(a => a.sev === "bad"), warn = al.filter(a => a.sev === "warn"), cmp = comparacion("dow").delta != null ? comparacion("dow") : comparacion("7"), rh = riesgoHoras()[0];
     const hoyV = ventasDiaTot(S.today); let ventasTxt;
     if (!hoyV) ventasTxt = ahoraMin() < 11 * 60 ? "Todavía no hay ventas hoy" : "Hoy todavía no se han registrado ventas";
-    else if (cmp.delta == null) ventasTxt = "Llevas " + fmt(hoyV) + " vendidos hoy (aún no hay historia suficiente para comparar)";
-    else if (Math.abs(cmp.delta) < 0.05) ventasTxt = "Las ventas van en línea con lo normal"; else ventasTxt = `Las ventas van ${Math.round(Math.abs(cmp.delta) * 100)}% ${cmp.delta > 0 ? "por encima" : "por debajo"} del promedio`;
+    else ventasTxt = "Llevas " + fmt(hoyV) + " vendidos hoy";   // sin comparar con el promedio: los dueños pidieron no ver porcentajes
     const riesgo = rh ? `${rh.p.nombre} podría agotarse antes de las ${hora(rh.hora)}` : bad.find(a => a.tipo === "inventario") ? bad.find(a => a.tipo === "inventario").t.replace(/\.$/, "") : null;
     const nivel = bad.length ? "bad" : (warn.length || rh) ? "warn" : "ok";
     const titulo = nivel === "ok" ? "OLI ESTÁ EN ORDEN" : nivel === "warn" ? "OLI REQUIERE ATENCIÓN" : "HAY PROBLEMAS IMPORTANTES";
@@ -129,7 +128,7 @@ function estadoGeneral() {
 }
 function resumenInteligente() {
   const e = estadoGeneral(), est = rentabilidad(S.today, S.today).sort((a, b) => b.uds - a.uds), c = cajaHoy(), parts = [];
-  const cmp = e.cmp; if (!ventasDiaTot(S.today)) parts.push("Todavía no hay ventas registradas hoy."); else if (cmp.delta != null) parts.push(Math.abs(cmp.delta) < 0.05 ? "Hoy OLI vende en línea con lo habitual." : `Hoy OLI está vendiendo ${cmp.delta > 0 ? "por encima" : "por debajo"} del promedio.`);
+  if (!ventasDiaTot(S.today)) parts.push("Todavía no hay ventas registradas hoy."); else parts.push("Hoy van " + fmt(ventasDiaTot(S.today)) + " en ventas.");
   if (est.length >= 2) parts.push(`${est[0].n.replace(/^Paleta /, "")} y ${est[1].n.replace(/^Paleta /, "")} lideran las ventas.`); else if (est.length === 1) parts.push(`${est[0].n.replace(/^Paleta /, "")} lidera las ventas.`);
   if (e.rh) parts.push(`${e.rh.p.nombre.replace(/^Paleta /, "")} presenta riesgo de agotamiento antes del cierre.`); else { const r = riesgosStock()[0]; if (r) parts.push(r.t); }
   const cajas = cajasAll().filter(x => x.fecha === S.today), rs = cajas.filter(x => cajaEstado(x) === "cerrada").map(difCierre).filter(Boolean), acept = sum(rs.filter(r => r.revisada && Math.abs(r.final) >= 1), r => r.final);
@@ -140,10 +139,8 @@ function resumenInteligente() {
 }
 function avisos() {
   const out = [], e = estadoGeneral();
-  if (e.cmp && e.cmp.delta != null && Math.abs(e.cmp.delta) >= 0.05) out.push(`Hoy estás vendiendo ${Math.round(Math.abs(e.cmp.delta) * 100)}% ${e.cmp.delta > 0 ? "más" : "menos"} que ${e.cmp.et}.`);
   if (e.rh) out.push(`${e.rh.p.nombre} se agotará pronto.`);
   const cr = compraResumen(); if (cr.rows.length) out.push(`Hay ${cr.rows.length} compras recomendadas.`);
-  const ms = margenSemana(); if (ms && Math.abs(ms.a - ms.b) >= 0.01) out.push(`Tu margen ${ms.a > ms.b ? "mejoró" : "bajó"} ${fmtN(Math.abs(ms.a - ms.b) * 100, 1)} puntos frente a la semana anterior.`);
   const lent = productosLentos()[0]; if (lent) out.push(`${lent.p.nombre} tiene baja rotación (${lent.u30} vendidas en 30 días).`);
   return out.slice(0, 4);
 }

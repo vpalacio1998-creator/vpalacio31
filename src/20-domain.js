@@ -113,7 +113,10 @@ function lineasExp(v) {
 }
 
 /* ---------- inventario ---------- */
-const mermasAll = () => memo("mermasAll", () => { const out = []; for (const [docId, d] of Object.entries(col("mermas"))) for (const m of (d.items || [])) out.push(Object.assign({fecha: d.fecha, dev: d.dev, docId}, m)); return out.sort((a, b) => a.t - b.t); });
+const mermasAll = () => memo("mermasAll", () => { const out = []; for (const [docId, d] of Object.entries(col("mermas"))) for (const m of (d.items || [])) if (m && !m.nota) out.push(Object.assign({fecha: d.fecha, dev: d.dev, docId}, m)); return out.sort((a, b) => a.t - b.t); });
+/* novedades: lo que las trabajadoras escriben de lo que pasó (se quebró un cono, se dañó algo…). Una novedad solo de texto va en el
+   documento de pérdidas con nota: true (no toca el inventario); una pérdida con detalle escrito también se muestra como novedad. */
+const novedadesAll = () => memo("novedadesAll", () => { const out = []; for (const [docId, d] of Object.entries(col("mermas"))) for (const m of (d.items || [])) if (m && (m.nota || String(m.obs || "").trim())) out.push(Object.assign({fecha: d.fecha, dev: d.dev, docId}, m)); return out.sort((a, b) => b.t - a.t); });
 const stockDocs = () => col("stock");
 const stockMap = () => memo("stockMap", () => {
   const sold = {}, mer = {}, del = {}, ab = {};

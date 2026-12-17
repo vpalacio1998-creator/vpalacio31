@@ -73,7 +73,7 @@ function movimientosVista() {
 VIEWS.inventario = () => {
   const adm = esAdmin(), tabs = adm ? [["resumen", "Resumen"], ["productos", "Productos"], ["insumos", "Insumos"], ["movimientos", "Movimientos"]] : [["resumen", "Resumen"], ["productos", "Productos"]];
   if (!tabs.some(t => t[0] === S.invTab)) S.invTab = "resumen";
-  const accion = adm ? `<div class="btns"><button class="btn pri" data-act="entrada" data-id="">${ic("plus", 18)} LLEGÓ MERCANCÍA</button><button class="btn ghost" data-act="merma">${ic("merma", 18)} Pérdida</button></div>` : `<button class="btn pri xl" data-act="merma">${ic("merma", 18)} ANOTAR PÉRDIDA</button>`;
+  const accion = adm ? `<div class="btns"><button class="btn pri" data-act="entrada" data-id="">${ic("plus", 18)} LLEGÓ MERCANCÍA</button><button class="btn ghost" data-act="novedad">${ic("merma", 18)} Novedad</button></div>` : `<button class="btn pri xl" data-act="novedad">${ic("merma", 18)} REPORTAR NOVEDAD</button>`;
   const cuerpo = S.invTab === "resumen" ? resumenInventario() : S.invTab === "productos" ? listaInventario("terminado") : S.invTab === "insumos" ? listaInventario("insumo") : movimientosVista();
   return cabecera("Inventario", "Lo que hay ahora. Cada venta lo descuenta sola.", accion) + `<div class="seg" style="margin-bottom:14px">${tabs.map(([k, l]) => `<button data-act="invTab" data-v="${k}" aria-pressed="${S.invTab === k}">${l}</button>`).join("")}</div>` + cuerpo;
 };
@@ -98,7 +98,7 @@ ACT.verProd = (el, d) => {
     <h3 style="font-size:15px;margin-top:12px">Ventas de los últimos 30 días</h3>${barras(serie, {fmt: x => String(x), aria: "Unidades vendidas por día", h: 120})}
     <h3 style="font-size:15px;margin-top:12px">Últimos movimientos</h3>${movs.length ? movs.map(m => `<div class="row" style="padding:8px 0"><div class="l"><b>${esc(TIPO_MOV[m.tipo] || m.tipo)}</b><div class="xs muted">${diaCorto(m.fecha)} ${hora(m.t)}${m.det ? " · " + esc(m.det) : ""}</div></div><div style="text-align:right"><b style="color:${m.q < 0 ? "var(--danger)" : "var(--marca-d)"}">${m.q > 0 ? "+" : ""}${fmtN(m.q, 2)}</b>${m.saldo != null ? `<div class="xs muted">Saldo ${fmtN(m.saldo, 2)}</div>` : ""}</div></div>`).join("") : '<p class="muted small">Sin movimientos todavía.</p>'}
     ${r && (r.lineas || []).length ? `<h3 style="font-size:15px;margin-top:12px">Receta (por unidad)</h3>${r.lineas.map(l => `<div class="row" style="padding:6px 0"><span>${esc((prod(l.iid) || {nombre: "?"}).nombre)}</span><b>${l.q} ${esc((prod(l.iid) || {}).unidad || "")}</b></div>`).join("")}` : ""}
-    <div class="btns" style="margin-top:16px">${adm ? `<button class="btn pri" style="flex:1" data-act="entrada" data-id="${esc(p.id)}">+ Llegó mercancía</button><button class="btn ghost" style="flex:1" data-act="contar" data-id="${esc(p.id)}">Contar</button>` : ""}<button class="btn ghost" style="flex:1" data-act="merma" data-id="${esc(p.id)}">Pérdida</button>${adm ? `<button class="btn ghost" style="flex:1" data-act="editProd" data-id="${esc(p.id)}">Editar</button>` : ""}</div>`;
+    <div class="btns" style="margin-top:16px">${adm ? `<button class="btn pri" style="flex:1" data-act="entrada" data-id="${esc(p.id)}">+ Llegó mercancía</button><button class="btn ghost" style="flex:1" data-act="contar" data-id="${esc(p.id)}">Contar</button>` : ""}<button class="btn ghost" style="flex:1" data-act="novedad" data-id="${esc(p.id)}">Novedad</button>${adm ? `<button class="btn ghost" style="flex:1" data-act="editProd" data-id="${esc(p.id)}">Editar</button>` : ""}</div>`;
   }, {wide: true, live: true});
 };
 
@@ -128,14 +128,20 @@ document.addEventListener("input", e => { if (e.target.id === "ct-q") { const d 
 ACT.doContar = async (el, d) => { const raw = $("#ct-q").value; if (!raw.trim()) { toast("Escribe cuántos hay.", true); return; } await guardar(async () => { await contarStock(d.id, numCant(raw), selVal("ct-mot")); cerrar(); }, "Conteo guardado"); };
 
 /* ---------- pérdidas ---------- */
-ACT.merma = (el, d) => { S.mermaPid = (d && d.id) || ""; abrir(() => {
-  const ps = terminados().filter(p => p.activo !== false && p.controla !== false && !p.combo).concat(esAdmin() ? insumos().filter(p => p.activo !== false && p.controla !== false) : []);
-  return `${head("Anotar pérdida")}<p class="muted" style="margin-top:0">Cuando algo se daña, se vence o se cae.</p><label class="f">¿Qué producto?</label>
+/* novedad: primero lo que pasó, escrito con sus palabras; si además se perdió algo, se elige qué y cuántos (eso sí descuenta del inventario) */
+ACT.novedad = ACT.merma = (el, d) => { S.mermaPid = (d && d.id) || ""; abrir(() => {
+  const ps = terminados().filter(p => p.activo !== false && p.controla !== false && !p.combo).concat(insumos().filter(p => p.activo !== false && p.controla !== false));
+  return `${head("Reportar una novedad")}<label class="f" for="mm-obs">¿Qué pasó?</label><textarea class="in plain" id="mm-obs" rows="3" maxlength="500" style="min-height:96px" placeholder="Ej: se quebró un cono al servirlo · se cayó una paleta · la nevera está haciendo un ruido raro"></textarea>
+  <details style="margin:12px 0"${S.mermaPid ? " open" : ""}><summary class="small" style="font-weight:700;min-height:40px;display:flex;align-items:center;cursor:pointer">¿Se perdió o se dañó algún producto? (opcional)</summary>
+  <p class="xs muted" style="margin:0 0 6px">Si lo eliges, se descuenta del inventario. Toca otra vez para quitarlo.</p>
   <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px">${ps.map(p => `<button class="tile${S.mermaPid === p.id ? " inc" : ""}" style="min-height:64px;padding:10px" data-act="mermaProd" data-id="${esc(p.id)}"><span class="n">${esc(p.nombre)}</span></button>`).join("")}</div>
-  <label class="f">¿Cuántas?</label>${stepper("mm-q", 1)}<label class="f">¿Por qué?</label>${sel("mm-mot", MOTIVOS_MERMA, "")}<label class="f" for="mm-obs">Detalle (opcional)</label><input class="in plain" id="mm-obs">
+  <label class="f">¿Cuántas?</label>${stepper("mm-q", 1)}<label class="f">¿Por qué se perdió?</label>${sel("mm-mot", MOTIVOS_MERMA, "Daño")}</details>
   <button class="btn pri xl wide" style="margin-top:14px" data-act="doMerma">GUARDAR</button>`; }); };
-ACT.mermaProd = (el, d) => { S.mermaPid = d.id; document.querySelectorAll("#panel .tile").forEach(t => t.classList.toggle("inc", t.dataset.id === d.id)); };
-ACT.doMerma = async () => { if (!S.mermaPid) { toast("Elige el producto.", true); return; } const mot = selVal("mm-mot"); if (!mot) { toast("Elige por qué fue.", true); return; }
-  await guardar(async () => { await registrarMerma(S.mermaPid, numCant($("#mm-q").value), mot, ($("#mm-obs") || {value: ""}).value.trim()); cerrar(); }, "Pérdida anotada"); };
+ACT.mermaProd = (el, d) => { S.mermaPid = S.mermaPid === d.id ? "" : d.id; document.querySelectorAll("#panel .tile").forEach(t => t.classList.toggle("inc", t.dataset.id === S.mermaPid)); };
+ACT.doMerma = async () => { const txt = ($("#mm-obs") || {value: ""}).value.trim();
+  if (!txt && !S.mermaPid) { toast("Escribe qué pasó.", true); return; }
+  if (!S.mermaPid) { await guardar(async () => { await registrarNovedad(txt); cerrar(); }, "Novedad anotada"); return; }
+  const mot = selVal("mm-mot") || "Daño";
+  await guardar(async () => { await registrarMerma(S.mermaPid, numCant($("#mm-q").value), mot, txt); cerrar(); }, "Novedad anotada"); };
 // un doble toque mientras se guarda no suma ni resta dos veces (cada movimiento lleva un id nuevo: nadie lo junta después)
 for (const k of ["doEntrada", "doContar", "doMerma"]) { const f = ACT[k]; ACT[k] = (el, d) => unaVez("act:" + k, () => f(el, d)); }
