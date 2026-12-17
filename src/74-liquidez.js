@@ -88,8 +88,9 @@ function liquidez(rango) {                                    // rango {a, b}: s
   }
   let repEf = 0, repCu = 0, nRep = 0;
   for (const r of repartosAll()) if (despues(r.fecha, r.t)) { repEf += Number(r.ef) || 0; repCu += Number(r.cu) || 0; nRep++; }
+  const restaRep = !rango;   // en un periodo (un mes) se informan aparte: "vendido menos gastos" no los incluye
   const sEf = s ? Number(s.efectivo) || 0 : 0, sCu = s ? Number(s.cuentas) || 0 : 0;
-  const efectivo = sEf + vEf - anEf - gEf - devol + difs - consig - aCuentas - repEf, cuentas = sCu + vCu - anCu - gCu + consig + aCuentas - repCu;
+  const efectivo = sEf + vEf - anEf - gEf - devol + difs - consig - aCuentas - (restaRep ? repEf : 0), cuentas = sCu + vCu - anCu - gCu + consig + aCuentas - (restaRep ? repCu : 0);
   // compras recibidas en el mismo tiempo: se muestran, no se restan
   let compras = 0, nCompras = 0;
   for (const c of Object.values(col("compras"))) if (c && c.estado === "recibido") { const f = c.recFecha || c.fecha; if (despues(f, c.recT || c.t)) { compras += sum(c.lineas || [], l => (Number(l.costo) || 0) * (Number(l.q) || 0)) + (Number(c.iva) || 0); nCompras++; } }
@@ -144,10 +145,11 @@ function liquidezHTML() {
     ${L.otrosRet || L.otrosIng ? `<p class="small muted" style="margin:10px 0 0">${L.otrosRet ? "Salieron " + fmt(L.otrosRet) + " de la caja" : ""}${L.otrosRet && L.otrosIng ? " y entraron " + fmt(L.otrosIng) : L.otrosIng ? "Entraron " + fmt(L.otrosIng) + " a la caja" : ""} por «Otro»: no se suman ni se restan porque no se sabe qué fue. Si fue un pago, anótenlo como gasto (una sola vez); si la plata ya no está, vuelvan a contar.</p>` : ""}
     ${L.retDueno ? `<p class="small muted" style="margin:10px 0 0">El dueño sacó ${fmt(L.retDueno)} de la caja en este tiempo y aquí se sigue contando como plata del negocio. Si se usó en algo del negocio, anótenlo como gasto; si fue para repartir, anótenlo en «Repartir utilidades».</p>` : ""}
     ${L.nCompras ? `<p class="small muted" style="margin:10px 0 0">Compras recibidas en este tiempo: ${fmt(L.compras)} (${L.nCompras}). No se restan porque OLI no sabe si ya se pagaron: si ya las pagaron y no las anotaron como gasto, anótenlas como gasto.</p>` : ""}
-    ${L.conSaldo && L.saldo.desde.slice(0, 7) < S.today.slice(0, 7) ? `<div class="notice" style="margin-top:12px"><b>Empezó un mes nuevo.</b> Hagan el cuadre: cuenten la plata y anótenla. Si van a repartir utilidades, háganlo después del cuadre. Así cada mes empieza limpio y no se arrastra nada.</div>` : ""}
-    <div class="btns" style="margin-top:12px"><button class="btn ${L.conSaldo && L.saldo.desde.slice(0, 7) === S.today.slice(0, 7) ? "ghost" : "pri"} sm" data-act="contarPlata">${ic("moneda", 16)} Hacer el cuadre del mes</button><button class="btn ghost sm" data-act="repartir">${ic("moneda", 16)} Repartir utilidades</button></div>
+    ${debeCuadre(L) ? `<div class="notice" style="margin-top:12px"><b>Empezó un mes nuevo.</b> Hagan el cuadre: cuenten la plata y anótenla. Si van a repartir utilidades, háganlo después del cuadre. Así cada mes empieza limpio y no se arrastra nada.</div>` : ""}
+    <div class="btns" style="margin-top:12px"><button class="btn ${debeCuadre(L) || !L.conSaldo ? "pri" : "ghost"} sm" data-act="contarPlata">${ic("moneda", 16)} Hacer el cuadre del mes</button><button class="btn ghost sm" data-act="repartir">${ic("moneda", 16)} Repartir utilidades</button></div>
   </div>`;
 }
+const debeCuadre = L => !!(L && L.conSaldo && L.saldo.desde < addDays(firstOfMonth(S.today), -5));
 const diaMesLiq = f => parse(f).toLocaleDateString("es-CO", {day: "numeric", month: "long"});
 
 /* ---------- contar la plata (punto de partida) ---------- */
@@ -173,6 +175,30 @@ async function guardarSaldos(o, L) { exigirAdmin(); await put("config", "saldos"
   // historial de cuadres: lo que contaron contra lo que OLI decía que debía haber (si ya había un cuadre antes)
   const conEsp = !!(L && L.conSaldo), item = {id: "cu" + newId(), t: Date.now(), desde: o.desde, ef: o.efectivo, cu: o.cuentas, conEsp, espEf: conEsp ? Math.round(L.efectivo) : 0, espCu: conEsp ? Math.round(L.cuentas) : 0, uid: uidActual()};
   await put("config", "cuadres", {items: cuadresAll().concat([item]).slice(-36)}); }
+
+/* ---------- gastos fijos del mes: lo del plan (Ajustes) contra lo que se anotó como gasto ----------
+   Un gasto anotado desde aquí queda marcado con el nombre del gasto fijo (g.fijo). Los demás se reconocen por la categoría o el detalle
+   (arriendo → Arrendamiento, trabajadoras → Nómina, el nombre en el detalle). Cada gasto cuenta para un solo gasto fijo. */
+const reEsc = s => String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function fijosMes(a, b) {
+  const plan = gastosFijosPlan().filter(f => f && f.n && (Number(f.v) || 0) > 0), gs = gastosEn(a, b).filter(g => g.cat !== BASE_COSTO), usados = new Set();
+  const catDe = f => Object.keys(CATS_FIJAS).find(c => f.n === c || CATS_FIJAS[c].test(f.n)) || "";
+  const out = plan.map(f => ({n: f.n, v: Number(f.v) || 0, cat: catDe(f), pagado: 0, pagos: []}));
+  const toma = (x, g) => { usados.add(g.id); x.pagado += Number(g.valor) || 0; x.pagos.push(g); };
+  for (const x of out) for (const g of gs) if (!usados.has(g.id) && g.fijo === x.n) toma(x, g);                                          // anotados desde aquí
+  for (const x of out) { const re = new RegExp(reEsc(x.n), "i"); for (const g of gs) if (!usados.has(g.id) && !g.fijo && re.test(g.desc || "")) toma(x, g); }   // por el nombre
+  for (const x of out) if (x.cat) for (const g of gs) if (!usados.has(g.id) && !g.fijo && g.cat === x.cat) toma(x, g);                     // por la categoría
+  for (const x of out) x.falta = Math.max(0, x.v - x.pagado);
+  return out;
+}
+function fijosHTML() {
+  const t = S.today, fs = fijosMes(firstOfMonth(t), t); if (!fs.length) return "";
+  const falta = sum(fs, x => x.falta);
+  return `<div class="card"><h3>Gastos fijos de este mes</h3><p class="small muted" style="margin-top:-4px">${falta ? "Anótenlos cuando los paguen: si no se anotan, la plata no cuadra y la utilidad sale más alta de lo real." : "Todos los gastos fijos del mes están anotados."}</p>
+    ${fs.map(x => `<div class="row" style="align-items:center"><div class="l"><b>${esc(x.n)}</b><div class="small muted">${x.pagado ? "Anotado " + fmt(x.pagado) + " de " + fmt(x.v) : "Del plan: " + fmt(x.v)}</div></div>${x.falta ? `<button class="btn ghost sm" data-act="pagarFijo" data-n="${esc(x.n)}">Anotar pago</button>` : `<span class="pill ok">${ic("ok", 14)} Listo</span>`}</div>`).join("")}
+    ${falta ? `<p class="small" style="margin:8px 0 0">Falta anotar <b>${fmt(falta)}</b>.</p>` : ""}<button class="lnk" style="margin-top:6px" data-act="editFijos">Cambiar los gastos fijos</button></div>`;
+}
+ACT.pagarFijo = (el, d) => { const x = fijosMes(firstOfMonth(S.today), S.today).find(f => f.n === d.n); if (!x) return; S.gastoPre = {valor: x.falta, cat: x.cat || "Otros", desc: x.n, fijo: x.n}; ACT.nuevoGasto(); };
 
 /* ---------- repartir utilidades ---------- */
 ACT.repartir = () => { const L = liquidez(), s = saldosIni(), mes = S.today.slice(0, 7), rs = repartosAll().filter(r => r.fecha.slice(0, 7) === mes).sort((a, b) => b.t - a.t);

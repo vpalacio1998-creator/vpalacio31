@@ -335,7 +335,7 @@ details.help span{display:block;font-weight:500;font-size:13px;line-height:1.35;
 <div class="sheet hidden" id="sheet"><div class="bg"></div><div class="panel" role="dialog" aria-modal="true" id="panel"></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script>window.OLI_BUILD="fe4bf351";</script>
+<script>window.OLI_BUILD="eacc9264";</script>
 <script>
 (function(){
 "use strict";
@@ -3838,6 +3838,7 @@ function bFlujo() {
     util = `<div style="background:var(--marca-soft);border-radius:12px;padding:14px;margin-top:12px"><div class="small" style="font-weight:700;letter-spacing:.05em;color:var(--marca-d)">UTILIDAD NETA DEL MES</div>
       <div class="row"><span>Ventas</span><b>${fmt(f.ventas)}</b></div><div class="row"><span>− Lo que costó lo vendido</span><b>${fmt(f.cogs)}</b></div><div class="row"><span>− Gastos del negocio</span><b>${fmt(f.gastos + f.devol)}</b></div>
       <div class="row"><span><b>= Utilidad neta</b></span><b style="font-size:22px;color:${f.utilidad < 0 ? "var(--danger)" : "var(--marca-d)"}">${signo(f.utilidad)}</b></div>
+      ${(fl => fl ? `<p class="small" style="margin:6px 0 0;color:var(--warn)">Faltan por anotar gastos fijos por <b>${fmt(fl)}</b> (arriendo, nómina…). Cuando se anoten, la utilidad baja.</p>` : "")(sum(fijosMes(m0, t), x => x.falta))}
       <p class="xs muted" style="margin:6px 0 0">Es lo que de verdad ganó el negocio este mes. Es distinto de “Quedó”: la materia prima se cuenta según lo que se vendió, no cuando se compró.</p>
       <button class="lnk" style="margin-top:6px" data-act="irBalance">Ver el balance de utilidad completo</button></div>`; }
   return `<div class="full card" style="padding:18px"><h3 style="margin-top:0">Lo que entra y lo que sale</h3><div class="two" style="gap:20px">${bloque("HOY", H)}${bloque("ESTE MES", M)}</div>
@@ -4170,7 +4171,7 @@ VIEWS.finanzas = () => {
   const pts = serie.length > 45 ? serie.filter((_, i) => i % Math.ceil(serie.length / 45) === 0) : serie;
   const mes = finanzas(firstOfMonth(S.today), S.today), fijos = totalFijos(), diaN = parse(S.today).getDate(), dMes = parse(lastOfMonth(S.today)).getDate(), uds = mes.uds, gU = uds ? mes.bruta / uds : 0, falta = Math.max(0, fijos - mes.bruta);
   const m0 = firstOfMonth(S.today), gsMes = gastosEn(m0, S.today);
-  const arriba = cabecera("Dinero", "Lo que entra y lo que sale", `<button class="btn pri xl" data-act="nuevoGasto">${ic("plus", 20)} REGISTRAR GASTO</button>`) + liquidezHTML()
+  const arriba = cabecera("Dinero", "Lo que entra y lo que sale", `<button class="btn pri xl" data-act="nuevoGasto">${ic("plus", 20)} REGISTRAR GASTO</button>`) + liquidezHTML() + fijosHTML()
     + `<div class="card"><h3>Gastos de este mes</h3>${gsMes.length ? gsMes.slice(0, 40).map(g => `<div class="row" style="padding:8px 0"><div class="l"><b>${esc(g.cat)}</b>${g.desc ? " · " + esc(g.desc) : ""}<div class="small muted">${diaCorto(g.fecha)}${g.origen === "caja" ? " · desde caja" : ""}${g.proveedor ? " · " + esc(g.proveedor) : ""}</div></div><div class="r">${fmt(g.valor)}</div>${g.origen === "gasto" ? `<button class="btn ghost sm" data-act="fechaGasto" data-id="${esc(g.id)}" aria-label="Cambiar la fecha">${ic("calendario", 16)}</button><button class="btn ghost sm" data-act="borrarGasto" data-id="${esc(g.id)}" aria-label="Borrar gasto">${ic("x", 16)}</button>` : ""}</div>`).join("") + `<p class="xs muted" style="margin:8px 0 0">Toca ${ic("calendario", 14)} para cambiar el día de un gasto (por ejemplo, si se pagó con la plata del mes anterior).</p>` : '<p class="muted">Todavía no hay gastos este mes.</p>'}</div>`
     + `<button class="btn ${S.verBalance ? "pri" : "ghost"} wide" style="margin:4px 0 14px" data-act="verBalance">${ic("analisis", 18)} ${S.verBalance ? "Ocultar el balance de utilidad" : "Ver el balance de utilidad"}</button>`;
   if (!S.verBalance) return arriba;
@@ -4203,18 +4204,20 @@ ACT.doFechaGasto = async (el, d) => { const g = col("gastos")[d.id], f = $("#fg-
   if (min && f < min) { toast("Lo de antes del " + diaCorto(min) + " se borró: elige un día desde esa fecha.", true); return; }
   if (f === g.fecha) { cerrar(); return; }
   await guardar(async () => { await cambiarFechaGasto(d.id, f); cerrar(); }, "Listo: el gasto quedó el " + diaCorto(f)); };
-ACT.nuevoGasto = () => abrir(() => head("Registrar gasto") + `<label class="f" for="gs-v">¿Cuánto pagaste?</label><input class="in money" id="gs-v" inputmode="numeric" placeholder="$0" style="font-size:24px;min-height:58px" autofocus>${teclado("gs-v")}
-  <label class="f">¿En qué?</label>${sel("gs-cat", CATS_GASTO, "")}<label class="f">¿Con qué pagaste?</label>${sel("gs-m", ["Efectivo", "Transferencia", "Nequi", "Daviplata", "Tarjeta", "Otro"], "Efectivo")}<label class="f" for="gs-f">¿De qué día es el gasto?</label><input class="in" type="date" id="gs-f" value="${S.today}" max="${S.today}"${minFechaGasto() ? ` min="${minFechaGasto()}"` : ""}><p class="xs muted" style="margin:4px 0 0">Si se pagó con la plata de otro mes, pon un día de ese mes.</p>
+ACT.nuevoGasto = () => { const pre = S.gastoPre || {}; S.gastoPre = null; S.gastoFijo = pre.fijo || "";   // desde "Gastos fijos de este mes" llega con el valor, la categoría y el nombre
+  abrir(() => head(pre.fijo ? "Pago de " + pre.fijo : "Registrar gasto") + `<label class="f" for="gs-v">¿Cuánto pagaste?</label><input class="in money" id="gs-v" inputmode="numeric" placeholder="$0" style="font-size:24px;min-height:58px"${pre.valor ? ` value="${esc(fmt(pre.valor))}"` : " autofocus"}>${teclado("gs-v")}
+  <label class="f">¿En qué?</label>${sel("gs-cat", CATS_GASTO, pre.cat || "")}<label class="f">¿Con qué pagaste?</label>${sel("gs-m", ["Efectivo", "Transferencia", "Nequi", "Daviplata", "Tarjeta", "Otro"], "Efectivo")}<label class="f" for="gs-f">¿De qué día es el gasto?</label><input class="in" type="date" id="gs-f" value="${S.today}" max="${S.today}"${minFechaGasto() ? ` min="${minFechaGasto()}"` : ""}><p class="xs muted" style="margin:4px 0 0">Si se pagó con la plata de otro mes, pon un día de ese mes.</p>
   <p class="xs muted" style="margin:4px 0 0">Si lo estás pagando con plata de una caja que sigue abierta, anótalo en esa caja → «Pagué algo» y no aquí. Si esa caja ya se cerró (por ejemplo, faltó plata y se marcó «Gasto sin anotar»), anótalo aquí, una sola vez.</p>
   ${conteoAhora(saldosIni()) ? `<label class="f">Contaron la plata el ${esc(diaCorto(saldosIni().desde))} a las ${esc(hora(saldosIni().t))}. Si el gasto es de ese día: ¿ya estaba pagado cuando contaron?</label>${sel("gs-antes", ["No, se pagó después", "Sí, ya estaba pagado"], "")}` : ""}
-  <details style="margin:12px 0"><summary class="small" style="font-weight:700;min-height:40px;display:flex;align-items:center;cursor:pointer">Más datos (opcional)</summary><label class="f" for="gs-d">Detalle</label><input class="in plain" id="gs-d" placeholder="Ej: recibo de luz">
+  <details style="margin:12px 0"><summary class="small" style="font-weight:700;min-height:40px;display:flex;align-items:center;cursor:pointer">Más datos (opcional)</summary><label class="f" for="gs-d">Detalle</label><input class="in plain" id="gs-d" placeholder="Ej: recibo de luz"${pre.desc ? ` value="${esc(pre.desc)}"` : ""}>
     <label class="f" for="gs-prov">Proveedor o a quién le pagaste</label><input class="in plain" id="gs-prov"><div class="split"><div><label class="f" for="gs-base">Base (sin IVA)</label><input class="in money" id="gs-base" inputmode="numeric"></div><div><label class="f" for="gs-iva">IVA</label><input class="in money" id="gs-iva" inputmode="numeric"></div></div>
     <label class="f" for="gs-ret">Retención (si aplica)</label><input class="in money" id="gs-ret" inputmode="numeric"><label class="f" for="gs-sop">Soporte (enlace, número o código)</label><input class="in plain" id="gs-sop"></details>
-  <button class="btn pri xl wide" data-act="doGasto">GUARDAR GASTO</button>`);
+  <button class="btn pri xl wide" data-act="doGasto">GUARDAR GASTO</button>`); };
 ACT.doGasto = async () => { const v = num($("#gs-v").value), cat = selVal("gs-cat"), fecha = $("#gs-f").value || S.today; if (!v) { toast("Escribe cuánto pagaste.", true); return; } if (!cat) { toast("Elige en qué fue el gasto.", true); return; }
   if (fecha > S.today) { toast("La fecha no puede ser futura: anota el gasto cuando lo pagues.", true); return; }
   if (minFechaGasto() && fecha < minFechaGasto()) { toast("Lo de antes del " + diaCorto(minFechaGasto()) + " se borró: elige un día desde esa fecha.", true); return; }
   const g = {fecha, cat, desc: $("#gs-d").value.trim(), valor: v, m: selVal("gs-m") || "Efectivo", proveedor: $("#gs-prov").value.trim(), base: num($("#gs-base").value), iva: num($("#gs-iva").value), retencion: num($("#gs-ret").value), soporte: {ref: $("#gs-sop").value.trim()}};
+  if (S.gastoFijo) g.fijo = S.gastoFijo;
   // el mismo día en que contaron la plata: si ya estaba pagado antes de contar, el conteo ya lo descontó (no se resta dos veces)
   const s = saldosIni(); if (conteoAhora(s) && fecha === s.desde) { const r = selVal("gs-antes"); if (!r) { toast("Dinos si el gasto ya estaba pagado cuando contaron la plata.", true); return; } if (r.indexOf("Sí") === 0) g.antesConteo = s.t; }
   await guardar(async () => { await guardarGasto(g); cerrar(); }, "Gasto guardado"); };
@@ -4502,8 +4505,9 @@ function liquidez(rango) {                                    // rango {a, b}: s
   }
   let repEf = 0, repCu = 0, nRep = 0;
   for (const r of repartosAll()) if (despues(r.fecha, r.t)) { repEf += Number(r.ef) || 0; repCu += Number(r.cu) || 0; nRep++; }
+  const restaRep = !rango;   // en un periodo (un mes) se informan aparte: "vendido menos gastos" no los incluye
   const sEf = s ? Number(s.efectivo) || 0 : 0, sCu = s ? Number(s.cuentas) || 0 : 0;
-  const efectivo = sEf + vEf - anEf - gEf - devol + difs - consig - aCuentas - repEf, cuentas = sCu + vCu - anCu - gCu + consig + aCuentas - repCu;
+  const efectivo = sEf + vEf - anEf - gEf - devol + difs - consig - aCuentas - (restaRep ? repEf : 0), cuentas = sCu + vCu - anCu - gCu + consig + aCuentas - (restaRep ? repCu : 0);
   // compras recibidas en el mismo tiempo: se muestran, no se restan
   let compras = 0, nCompras = 0;
   for (const c of Object.values(col("compras"))) if (c && c.estado === "recibido") { const f = c.recFecha || c.fecha; if (despues(f, c.recT || c.t)) { compras += sum(c.lineas || [], l => (Number(l.costo) || 0) * (Number(l.q) || 0)) + (Number(c.iva) || 0); nCompras++; } }
@@ -4558,10 +4562,11 @@ function liquidezHTML() {
     ${L.otrosRet || L.otrosIng ? `<p class="small muted" style="margin:10px 0 0">${L.otrosRet ? "Salieron " + fmt(L.otrosRet) + " de la caja" : ""}${L.otrosRet && L.otrosIng ? " y entraron " + fmt(L.otrosIng) : L.otrosIng ? "Entraron " + fmt(L.otrosIng) + " a la caja" : ""} por «Otro»: no se suman ni se restan porque no se sabe qué fue. Si fue un pago, anótenlo como gasto (una sola vez); si la plata ya no está, vuelvan a contar.</p>` : ""}
     ${L.retDueno ? `<p class="small muted" style="margin:10px 0 0">El dueño sacó ${fmt(L.retDueno)} de la caja en este tiempo y aquí se sigue contando como plata del negocio. Si se usó en algo del negocio, anótenlo como gasto; si fue para repartir, anótenlo en «Repartir utilidades».</p>` : ""}
     ${L.nCompras ? `<p class="small muted" style="margin:10px 0 0">Compras recibidas en este tiempo: ${fmt(L.compras)} (${L.nCompras}). No se restan porque OLI no sabe si ya se pagaron: si ya las pagaron y no las anotaron como gasto, anótenlas como gasto.</p>` : ""}
-    ${L.conSaldo && L.saldo.desde.slice(0, 7) < S.today.slice(0, 7) ? `<div class="notice" style="margin-top:12px"><b>Empezó un mes nuevo.</b> Hagan el cuadre: cuenten la plata y anótenla. Si van a repartir utilidades, háganlo después del cuadre. Así cada mes empieza limpio y no se arrastra nada.</div>` : ""}
-    <div class="btns" style="margin-top:12px"><button class="btn ${L.conSaldo && L.saldo.desde.slice(0, 7) === S.today.slice(0, 7) ? "ghost" : "pri"} sm" data-act="contarPlata">${ic("moneda", 16)} Hacer el cuadre del mes</button><button class="btn ghost sm" data-act="repartir">${ic("moneda", 16)} Repartir utilidades</button></div>
+    ${debeCuadre(L) ? `<div class="notice" style="margin-top:12px"><b>Empezó un mes nuevo.</b> Hagan el cuadre: cuenten la plata y anótenla. Si van a repartir utilidades, háganlo después del cuadre. Así cada mes empieza limpio y no se arrastra nada.</div>` : ""}
+    <div class="btns" style="margin-top:12px"><button class="btn ${debeCuadre(L) || !L.conSaldo ? "pri" : "ghost"} sm" data-act="contarPlata">${ic("moneda", 16)} Hacer el cuadre del mes</button><button class="btn ghost sm" data-act="repartir">${ic("moneda", 16)} Repartir utilidades</button></div>
   </div>`;
 }
+const debeCuadre = L => !!(L && L.conSaldo && L.saldo.desde < addDays(firstOfMonth(S.today), -5));
 const diaMesLiq = f => parse(f).toLocaleDateString("es-CO", {day: "numeric", month: "long"});
 
 /* ---------- contar la plata (punto de partida) ---------- */
@@ -4587,6 +4592,30 @@ async function guardarSaldos(o, L) { exigirAdmin(); await put("config", "saldos"
   // historial de cuadres: lo que contaron contra lo que OLI decía que debía haber (si ya había un cuadre antes)
   const conEsp = !!(L && L.conSaldo), item = {id: "cu" + newId(), t: Date.now(), desde: o.desde, ef: o.efectivo, cu: o.cuentas, conEsp, espEf: conEsp ? Math.round(L.efectivo) : 0, espCu: conEsp ? Math.round(L.cuentas) : 0, uid: uidActual()};
   await put("config", "cuadres", {items: cuadresAll().concat([item]).slice(-36)}); }
+
+/* ---------- gastos fijos del mes: lo del plan (Ajustes) contra lo que se anotó como gasto ----------
+   Un gasto anotado desde aquí queda marcado con el nombre del gasto fijo (g.fijo). Los demás se reconocen por la categoría o el detalle
+   (arriendo → Arrendamiento, trabajadoras → Nómina, el nombre en el detalle). Cada gasto cuenta para un solo gasto fijo. */
+const reEsc = s => String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function fijosMes(a, b) {
+  const plan = gastosFijosPlan().filter(f => f && f.n && (Number(f.v) || 0) > 0), gs = gastosEn(a, b).filter(g => g.cat !== BASE_COSTO), usados = new Set();
+  const catDe = f => Object.keys(CATS_FIJAS).find(c => f.n === c || CATS_FIJAS[c].test(f.n)) || "";
+  const out = plan.map(f => ({n: f.n, v: Number(f.v) || 0, cat: catDe(f), pagado: 0, pagos: []}));
+  const toma = (x, g) => { usados.add(g.id); x.pagado += Number(g.valor) || 0; x.pagos.push(g); };
+  for (const x of out) for (const g of gs) if (!usados.has(g.id) && g.fijo === x.n) toma(x, g);                                          // anotados desde aquí
+  for (const x of out) { const re = new RegExp(reEsc(x.n), "i"); for (const g of gs) if (!usados.has(g.id) && !g.fijo && re.test(g.desc || "")) toma(x, g); }   // por el nombre
+  for (const x of out) if (x.cat) for (const g of gs) if (!usados.has(g.id) && !g.fijo && g.cat === x.cat) toma(x, g);                     // por la categoría
+  for (const x of out) x.falta = Math.max(0, x.v - x.pagado);
+  return out;
+}
+function fijosHTML() {
+  const t = S.today, fs = fijosMes(firstOfMonth(t), t); if (!fs.length) return "";
+  const falta = sum(fs, x => x.falta);
+  return `<div class="card"><h3>Gastos fijos de este mes</h3><p class="small muted" style="margin-top:-4px">${falta ? "Anótenlos cuando los paguen: si no se anotan, la plata no cuadra y la utilidad sale más alta de lo real." : "Todos los gastos fijos del mes están anotados."}</p>
+    ${fs.map(x => `<div class="row" style="align-items:center"><div class="l"><b>${esc(x.n)}</b><div class="small muted">${x.pagado ? "Anotado " + fmt(x.pagado) + " de " + fmt(x.v) : "Del plan: " + fmt(x.v)}</div></div>${x.falta ? `<button class="btn ghost sm" data-act="pagarFijo" data-n="${esc(x.n)}">Anotar pago</button>` : `<span class="pill ok">${ic("ok", 14)} Listo</span>`}</div>`).join("")}
+    ${falta ? `<p class="small" style="margin:8px 0 0">Falta anotar <b>${fmt(falta)}</b>.</p>` : ""}<button class="lnk" style="margin-top:6px" data-act="editFijos">Cambiar los gastos fijos</button></div>`;
+}
+ACT.pagarFijo = (el, d) => { const x = fijosMes(firstOfMonth(S.today), S.today).find(f => f.n === d.n); if (!x) return; S.gastoPre = {valor: x.falta, cat: x.cat || "Otros", desc: x.n, fijo: x.n}; ACT.nuevoGasto(); };
 
 /* ---------- repartir utilidades ---------- */
 ACT.repartir = () => { const L = liquidez(), s = saldosIni(), mes = S.today.slice(0, 7), rs = repartosAll().filter(r => r.fecha.slice(0, 7) === mes).sort((a, b) => b.t - a.t);

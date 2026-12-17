@@ -175,6 +175,7 @@ function bFlujo() {
     util = `<div style="background:var(--marca-soft);border-radius:12px;padding:14px;margin-top:12px"><div class="small" style="font-weight:700;letter-spacing:.05em;color:var(--marca-d)">UTILIDAD NETA DEL MES</div>
       <div class="row"><span>Ventas</span><b>${fmt(f.ventas)}</b></div><div class="row"><span>− Lo que costó lo vendido</span><b>${fmt(f.cogs)}</b></div><div class="row"><span>− Gastos del negocio</span><b>${fmt(f.gastos + f.devol)}</b></div>
       <div class="row"><span><b>= Utilidad neta</b></span><b style="font-size:22px;color:${f.utilidad < 0 ? "var(--danger)" : "var(--marca-d)"}">${signo(f.utilidad)}</b></div>
+      ${(fl => fl ? `<p class="small" style="margin:6px 0 0;color:var(--warn)">Faltan por anotar gastos fijos por <b>${fmt(fl)}</b> (arriendo, nómina…). Cuando se anoten, la utilidad baja.</p>` : "")(sum(fijosMes(m0, t), x => x.falta))}
       <p class="xs muted" style="margin:6px 0 0">Es lo que de verdad ganó el negocio este mes. Es distinto de “Quedó”: la materia prima se cuenta según lo que se vendió, no cuando se compró.</p>
       <button class="lnk" style="margin-top:6px" data-act="irBalance">Ver el balance de utilidad completo</button></div>`; }
   return `<div class="full card" style="padding:18px"><h3 style="margin-top:0">Lo que entra y lo que sale</h3><div class="two" style="gap:20px">${bloque("HOY", H)}${bloque("ESTE MES", M)}</div>
