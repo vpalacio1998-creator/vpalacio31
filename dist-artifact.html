@@ -303,6 +303,14 @@ details.help span{display:block;font-weight:500;font-size:13px;line-height:1.35;
 .liq-total{font-family:var(--display);font-weight:600;font-size:clamp(30px,8vw,40px);line-height:1.1;color:var(--marca-d);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .liq-total.neg{color:var(--danger)}
 .liq-bolsas .kpi small{overflow-wrap:anywhere}
+details.chk>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;cursor:pointer}
+details.chk>summary::-webkit-details-marker{display:none}
+details.chk>summary::after{content:"";width:9px;height:9px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);margin:-4px 4px 0 0;transition:transform .15s}
+details.chk[open]>summary::after{transform:rotate(-135deg);margin-top:4px}
+details.chk>summary .pill{margin-left:auto}
+details.chk .chk-items{border-top:1px solid var(--line);margin-top:8px;padding-top:4px}
+.rowbtn{width:100%;background:none;border:0;border-bottom:1px solid var(--line);text-align:left;cursor:pointer;font:inherit;color:inherit;min-height:56px}
+.rowbtn:hover{background:var(--surface-2)}
 .liq-det{margin-top:8px}.liq-det summary{font-weight:700;font-size:14px;min-height:40px;display:flex;align-items:center;cursor:pointer}
 .liq-sep{font-size:15px;margin:18px 0 8px;color:var(--muted)}
 .kpi small.liq-pend{color:var(--warn);font-weight:700;margin-top:4px}
@@ -335,7 +343,7 @@ details.help span{display:block;font-weight:500;font-size:13px;line-height:1.35;
 <div class="sheet hidden" id="sheet"><div class="bg"></div><div class="panel" role="dialog" aria-modal="true" id="panel"></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script>window.OLI_BUILD="eacc9264";</script>
+<script>window.OLI_BUILD="9143d7f5";</script>
 <script>
 (function(){
 "use strict";
@@ -2745,10 +2753,15 @@ function cajaCardHTML(c, mia) {
 const CHECK_AP = [["caja", "Caja abierta con el efectivo inicial"], ["inv", "Revisé el inventario"], ["neveras", "Las neveras funcionan"], ["luces", "Prendí todas las luces"], ["musica", "Puse la música"], ["prods", "Los productos están disponibles"], ["limpieza", "El local está limpio"]];
 const CHECK_TARDE = [["luzAfuera", "Prendí la luz de afuera (a las 5:30 p. m.)"]];
 const CHECK_CI = [["caja", "Caja cerrada"], ["efectivo", "Efectivo contado"], ["inv", "Revisé el inventario"], ["mermas", "Anoté lo que se dañó"], ["novedades", "Anoté las novedades"]];
+/* listas plegables: queda abierta la que toca a esta hora y aún no está completa (o la que la persona abrió) */
+S.chkOpen = {};
+document.addEventListener("toggle", e => { const d = e.target; if (d && d.classList && d.classList.contains("chk")) S.chkOpen[d.dataset.g] = d.open; }, true);
+const chkToca = g => { const h = new Date().getHours(); return g === "apertura" ? h < 14 : g === "tarde" ? yaEsHoraDeLuz() : h >= 18; };
 function checklistHTML(grupo, items) {
-  const cl = checklistDe(S.today)[grupo] || {}, hechos = items.filter(([k]) => cl[k]).length;
-  return `<div class="card"><div class="row" style="padding-top:0"><h3 style="margin:0">${({apertura: "Al abrir", tarde: "En la tarde", cierre: "Al cerrar"})[grupo] || ""}</h3><span class="pill ${hechos === items.length ? "ok" : ""}">${hechos}/${items.length}</span></div>${items.map(([k, t]) => { const antes = grupo === "tarde" && !cl[k] && !yaEsHoraDeLuz();   // la luz de afuera se marca desde las 5:30 p. m. (si no, la alerta no saldría)
-    return `<label class="check" style="width:100%;padding:6px 0;min-height:48px${antes ? ";opacity:.6" : ""}"><input type="checkbox" data-act-change="check" data-g="${grupo}" data-k="${k}" ${cl[k] ? "checked" : ""} ${antes ? "disabled" : ""}> ${esc(t)}${antes ? ' <span class="xs muted">· se marca desde las 5:30 p. m.</span>' : ""}</label>`; }).join("")}</div>`;
+  const cl = checklistDe(S.today)[grupo] || {}, hechos = items.filter(([k]) => cl[k]).length, completa = hechos === items.length;
+  const abierta = grupo in S.chkOpen ? S.chkOpen[grupo] : !completa && chkToca(grupo);
+  return `<details class="card chk" data-g="${grupo}"${abierta ? " open" : ""}><summary><h3 style="margin:0">${({apertura: "Al abrir", tarde: "En la tarde", cierre: "Al cerrar"})[grupo] || ""}</h3><span class="pill ${completa ? "ok" : ""}">${completa ? ic("ok", 13) + " " : ""}${hechos}/${items.length}</span></summary><div class="chk-items">${items.map(([k, t]) => { const antes = grupo === "tarde" && !cl[k] && !yaEsHoraDeLuz();   // la luz de afuera se marca desde las 5:30 p. m. (si no, la alerta no saldría)
+    return `<label class="check" style="width:100%;padding:6px 0;min-height:48px${antes ? ";opacity:.6" : ""}"><input type="checkbox" data-act-change="check" data-g="${grupo}" data-k="${k}" ${cl[k] ? "checked" : ""} ${antes ? "disabled" : ""}> ${esc(t)}${antes ? ' <span class="xs muted">· se marca desde las 5:30 p. m.</span>' : ""}</label>`; }).join("")}</div></details>`;
 }
 document.addEventListener("change", e => { const t = e.target; if (t.dataset && t.dataset.actChange === "check") toggleChecklist(t.dataset.g, t.dataset.k).catch(err => toast(errMsg(err), true)); });
 const cajaPendiente = () => cajasAll().filter(x => x.dev === DEV.id && x.fecha < S.today && x.apertura && cajaEstado(x) === "abierta").sort((a, b) => b.fecha.localeCompare(a.fecha))[0] || null;
@@ -2763,11 +2776,12 @@ VIEWS.caja = () => {
   // el administrador ve todos los pagos por confirmar (la alerta los cuenta todos); la caja, los de los últimos 3 días
   const pend = ventasOk().filter(v => v.pend && (adm || v.fecha >= addDays(S.today, -3)));
   if (adm && S.cajaVista === "mes") return cabecera("Caja", "Acumulado del mes") + vistaCajaSeg() + cajaMesHTML();
+  const btnNovedad = `<button class="btn ghost wide" style="margin-bottom:14px" data-act="novedad">${ic("editar", 18)} Reportar una novedad</button>`;
   return cabecera("Caja", "Hoy · " + diaLargo(S.today) + (DEV.nombre ? " · " + esc(DEV.nombre) : "")) + (adm ? vistaCajaSeg() : "") + avisoCajaPendiente() + (st === "sin" ? principal : cajaCardHTML(c, true)) +
+    (st === "abierta" ? `<div class="btns caja-movs" style="margin-bottom:10px"><button class="btn ghost" style="flex:1" data-act="movCaja" data-t="retiro">Sacar dinero</button><button class="btn ghost" style="flex:1" data-act="movCaja" data-t="ingreso">Entró dinero</button><button class="btn ghost" style="flex:1" data-act="movCaja" data-t="gasto">Pagué algo</button></div>` : "") + btnNovedad +
     (st !== "sin" ? checklistHTML("apertura", CHECK_AP) : "") + (st === "abierta" ? checklistHTML("tarde", CHECK_TARDE) + checklistHTML("cierre", CHECK_CI) : st === "cerrada" ? checklistHTML("cierre", CHECK_CI) : "") +
     (pend.length ? `<div class="card"><h3>Pagos por confirmar</h3><p class="small muted" style="margin-top:-4px">Mira el aviso de tu banco o billetera. Si ya llegó, toca “Ya llegó”.</p>${(adm ? pend : pend.slice(-8)).slice().reverse().map(v => `<div class="row"><div class="l"><b>${fmt(v.total)}</b> <span class="pill">${esc(v.m)}</span><div class="small muted">${v.fecha !== S.today ? diaCorto(v.fecha) + " " : ""}${hora(v.t)}${v.ref ? " · " + esc(v.ref) : ""}</div></div><button class="btn pri sm" data-act="ya" data-id="${esc(v.id)}">Ya llegó</button></div>`).join("")}</div>` : "") +
-    (st === "abierta" ? `<div class="btns" style="margin-bottom:14px"><button class="btn ghost" style="flex:1" data-act="movCaja" data-t="retiro">Sacar dinero</button><button class="btn ghost" style="flex:1" data-act="movCaja" data-t="ingreso">Entró dinero</button><button class="btn ghost" style="flex:1" data-act="movCaja" data-t="gasto">Pagué algo</button></div><button class="btn pri xl wide" data-act="cerrarCaja">${ic("lock", 22)} CERRAR CAJA</button>` : "") +
-    `<button class="btn ghost wide" style="margin-bottom:14px" data-act="novedad">${ic("merma", 18)} Reportar una novedad (se dañó algo, pasó algo)</button>` +
+    (st === "abierta" ? `<button class="btn pri xl wide" style="margin-bottom:14px" data-act="cerrarCaja">${ic("lock", 22)} CERRAR CAJA</button>` : "") +
     ventasHoyHTML() +
     (adm && todas.length ? `<h3>Otras cajas de hoy</h3>${todas.map(x => cajaCardHTML(x, false)).join("")}` : "");
 };
@@ -3024,7 +3038,7 @@ function movimientosVista() {
 VIEWS.inventario = () => {
   const adm = esAdmin(), tabs = adm ? [["resumen", "Resumen"], ["productos", "Productos"], ["insumos", "Insumos"], ["movimientos", "Movimientos"]] : [["resumen", "Resumen"], ["productos", "Productos"]];
   if (!tabs.some(t => t[0] === S.invTab)) S.invTab = "resumen";
-  const accion = adm ? `<div class="btns"><button class="btn pri" data-act="entrada" data-id="">${ic("plus", 18)} LLEGÓ MERCANCÍA</button><button class="btn ghost" data-act="novedad">${ic("merma", 18)} Novedad</button></div>` : `<button class="btn pri xl" data-act="novedad">${ic("merma", 18)} REPORTAR NOVEDAD</button>`;
+  const accion = adm ? `<div class="btns"><button class="btn pri" data-act="entrada" data-id="">${ic("plus", 18)} LLEGÓ MERCANCÍA</button><button class="btn ghost" data-act="novedad">${ic("editar", 18)} Novedad</button></div>` : `<button class="btn pri xl" data-act="novedad">${ic("editar", 18)} REPORTAR NOVEDAD</button>`;
   const cuerpo = S.invTab === "resumen" ? resumenInventario() : S.invTab === "productos" ? listaInventario("terminado") : S.invTab === "insumos" ? listaInventario("insumo") : movimientosVista();
   return cabecera("Inventario", "Lo que hay ahora. Cada venta lo descuenta sola.", accion) + `<div class="seg" style="margin-bottom:14px">${tabs.map(([k, l]) => `<button data-act="invTab" data-v="${k}" aria-pressed="${S.invTab === k}">${l}</button>`).join("")}</div>` + cuerpo;
 };
@@ -3846,7 +3860,7 @@ function bFlujo() {
 }
 function bNovedades() {
   const ns = novedadesAll().filter(n => n.fecha >= addDays(S.today, -6)).slice(0, 8); if (!ns.length) return ""; pedirNombres(ns.map(n => n.uid));
-  return `<div class="full card"><h3>${ic("merma", 18)} Novedades de la semana</h3>${ns.map(n => { const p = n.pid ? prod(n.pid) : null; return `<div class="row" style="align-items:flex-start;padding:8px 0"><div class="l" style="flex:1"><b>${esc(n.obs || n.motivo || "")}</b>${p ? `<div class="small">${esc(p.nombre)} × ${fmtN(Number(n.q) || 0, 0)} · ${esc(n.motivo || "")}</div>` : ""}<div class="xs muted">${n.fecha === S.today ? "Hoy" : diaCorto(n.fecha)} ${hora(n.t)}${nombreDe(n.uid) ? " · " + esc(nombreDe(n.uid)) : ""}</div></div></div>`; }).join("")}</div>`;
+  return `<div class="full card"><h3>${ic("editar", 18)} Novedades de la semana</h3>${ns.map(n => { const p = n.pid ? prod(n.pid) : null; return `<div class="row" style="align-items:flex-start;padding:8px 0"><div class="l" style="flex:1"><b>${esc(n.obs || n.motivo || "")}</b>${p ? `<div class="small">${esc(p.nombre)} × ${fmtN(Number(n.q) || 0, 0)} · ${esc(n.motivo || "")}</div>` : ""}<div class="xs muted">${n.fecha === S.today ? "Hoy" : diaCorto(n.fecha)} ${hora(n.t)}${nombreDe(n.uid) ? " · " + esc(nombreDe(n.uid)) : ""}</div></div></div>`; }).join("")}</div>`;
 }
 function bProductos() {
   const e = estrellas(), t = S.today, hoyR = rentabilidad(t, t).sort((a, b) => b.uds - a.uds)[0], mes = rentabilidad(addDays(t, -29), t).filter(r => r.ing > 0).sort((a, b) => b.util - a.util).slice(0, 5), pb = problematico();
@@ -3895,7 +3909,7 @@ function bResumen() {
 }
 ACT.copiarResumen = async () => { const txt = resumenTexto(resumenDia()); try { await navigator.clipboard.writeText(txt); toast("Resumen copiado"); } catch (e) { abrir(() => head("Resumen") + `<textarea class="in" readonly style="min-height:220px">${esc(txt)}</textarea>`); } };
 function bAcciones() {
-  return `<div class="full"><div class="btns" style="gap:10px"><button class="btn pri" data-act="ir" data-r="vender">${ic("plus", 18)} Nueva venta</button><button class="btn ghost" data-act="nuevoProducto">${ic("plus", 18)} Producto</button><button class="btn ghost" data-act="nuevaCompra">${ic("compras", 18)} Compra</button><button class="btn ghost" data-act="nuevoGasto">${ic("finanzas", 18)} Gasto</button><button class="btn ghost" data-act="ir" data-r="caja">${ic("caja", 18)} Caja</button><button class="btn ghost" data-act="novedad">${ic("merma", 18)} Novedad</button><button class="btn ghost" data-act="ir" data-r="reportes">${ic("descargar", 18)} Informe</button></div></div>`;
+  return `<div class="full"><div class="btns" style="gap:10px"><button class="btn pri" data-act="ir" data-r="vender">${ic("plus", 18)} Nueva venta</button><button class="btn ghost" data-act="nuevoProducto">${ic("plus", 18)} Producto</button><button class="btn ghost" data-act="nuevaCompra">${ic("compras", 18)} Compra</button><button class="btn ghost" data-act="nuevoGasto">${ic("finanzas", 18)} Gasto</button><button class="btn ghost" data-act="ir" data-r="caja">${ic("caja", 18)} Caja</button><button class="btn ghost" data-act="novedad">${ic("editar", 18)} Novedad</button><button class="btn ghost" data-act="ir" data-r="reportes">${ic("descargar", 18)} Informe</button></div></div>`;
 }
 const puestaEnMarcha = () => `<div class="card" style="border-color:var(--marca);border-width:2px"><h3 style="margin-top:0">${ic("paleta", 20)} Deja OLI lista en un minuto</h3><p class="muted" style="margin-top:-4px">Todavía no hay productos. Elige cómo empezar:</p>
   <div class="btns"><button class="btn pri xl" data-act="empezarOLI">${ic("paleta", 20)} Cargar el catálogo de OLI</button><button class="btn ghost xl" data-act="cargarDemo">${ic("analisis", 20)} Explorar con datos de demostración</button><button class="btn ghost" data-act="nuevoProducto">${ic("plus", 18)} Agregar un producto</button></div>
@@ -4172,7 +4186,7 @@ VIEWS.finanzas = () => {
   const mes = finanzas(firstOfMonth(S.today), S.today), fijos = totalFijos(), diaN = parse(S.today).getDate(), dMes = parse(lastOfMonth(S.today)).getDate(), uds = mes.uds, gU = uds ? mes.bruta / uds : 0, falta = Math.max(0, fijos - mes.bruta);
   const m0 = firstOfMonth(S.today), gsMes = gastosEn(m0, S.today);
   const arriba = cabecera("Dinero", "Lo que entra y lo que sale", `<button class="btn pri xl" data-act="nuevoGasto">${ic("plus", 20)} REGISTRAR GASTO</button>`) + liquidezHTML() + fijosHTML()
-    + `<div class="card"><h3>Gastos de este mes</h3>${gsMes.length ? gsMes.slice(0, 40).map(g => `<div class="row" style="padding:8px 0"><div class="l"><b>${esc(g.cat)}</b>${g.desc ? " · " + esc(g.desc) : ""}<div class="small muted">${diaCorto(g.fecha)}${g.origen === "caja" ? " · desde caja" : ""}${g.proveedor ? " · " + esc(g.proveedor) : ""}</div></div><div class="r">${fmt(g.valor)}</div>${g.origen === "gasto" ? `<button class="btn ghost sm" data-act="fechaGasto" data-id="${esc(g.id)}" aria-label="Cambiar la fecha">${ic("calendario", 16)}</button><button class="btn ghost sm" data-act="borrarGasto" data-id="${esc(g.id)}" aria-label="Borrar gasto">${ic("x", 16)}</button>` : ""}</div>`).join("") + `<p class="xs muted" style="margin:8px 0 0">Toca ${ic("calendario", 14)} para cambiar el día de un gasto (por ejemplo, si se pagó con la plata del mes anterior).</p>` : '<p class="muted">Todavía no hay gastos este mes.</p>'}</div>`
+    + `<div class="card"><div class="row" style="padding-top:0;border:0"><h3 style="margin:0">Gastos de este mes</h3>${gsMes.length ? `<b class="num">${fmt(sum(gsMes, g => g.valor))}</b>` : ""}</div>${gsMes.length ? `<p class="xs muted" style="margin:0 0 4px">Toca un gasto para cambiarle el día o borrarlo.</p>` + (S.gastosTodos ? gsMes : gsMes.slice(0, 10)).map(filaGasto).join("") + (gsMes.length > 10 ? `<button class="lnk" style="margin-top:8px" data-act="gastosTodos">${S.gastosTodos ? "Ver menos" : "Ver los " + gsMes.length + " gastos"}</button>` : "") : '<p class="muted" style="margin:0">Todavía no hay gastos este mes.</p>'}</div>`
     + `<button class="btn ${S.verBalance ? "pri" : "ghost"} wide" style="margin:4px 0 14px" data-act="verBalance">${ic("analisis", 18)} ${S.verBalance ? "Ocultar el balance de utilidad" : "Ver el balance de utilidad"}</button>`;
   if (!S.verBalance) return arriba;
   return arriba + `<h3 class="liq-sep">Balance de utilidad · ${esc(periodoTxt(a, b))}</h3><div style="margin-bottom:14px">${rangoControles()}</div>${avisoHistoria(a)}
@@ -4191,7 +4205,12 @@ VIEWS.finanzas = () => {
     return `<p class="small muted" style="margin-top:-4px">Gastos fijos del plan: ${fmt(fijos)} al mes.</p><div class="bar" style="height:12px"><i style="width:${Math.min(100, Math.max(0, e.bruta) / fijos * 100)}%"></i></div><p style="margin:8px 0 0">${e.falta <= 0 ? "Ya cubriste los gastos fijos del mes. Lo que sigue es ganancia." : `Llevas ${fmt(e.bruta)} de utilidad bruta (menos los otros gastos del mes) y faltan <b>${fmt(e.falta)}</b> para cubrir los gastos fijos.${e.udsDia ? ` Son unas ${e.udsDia} unidades por día hasta fin de mes (a ${fmt(gU)} de utilidad por unidad).` : ""}`}</p>`; })() : '<p class="muted">Define tus gastos fijos en Ajustes para ver el punto de equilibrio.</p>'}</div>`;
 };
 ACT.rentOrden = (el, d) => { S.rentOrden = d.v; draw(); };
-S.verBalance = false;
+S.verBalance = false; S.gastosTodos = false;
+ACT.gastosTodos = () => { S.gastosTodos = !S.gastosTodos; draw(); };
+const filaGasto = g => `<button class="row rowbtn" data-act="verGasto" data-id="${esc(g.id)}" data-o="${g.origen}"><div class="l" style="min-width:0"><b>${esc(g.cat)}</b>${g.desc ? `<span class="muted"> · ${esc(g.desc)}</span>` : ""}<div class="small muted">${diaCorto(g.fecha)}${g.origen === "caja" ? " · pagado desde la caja" : ""}${g.proveedor ? " · " + esc(g.proveedor) : ""}</div></div><div class="r">${fmt(g.valor)}</div></button>`;
+ACT.verGasto = (el, d) => { const g = gastosEn(firstOfMonth(S.today), S.today).find(x => x.id === d.id && x.origen === d.o) || (d.o === "gasto" && col("gastos")[d.id] ? Object.assign({id: d.id, origen: "gasto"}, col("gastos")[d.id]) : null); if (!g) return;
+  abrir(() => head(g.cat || "Gasto") + `<div class="row"><span>Valor</span><b>${fmt(g.valor)}</b></div><div class="row"><span>Día</span><b>${esc(diaLargo(g.fecha))}</b></div>${g.desc ? `<div class="row"><span>Detalle</span><b>${esc(g.desc)}</b></div>` : ""}<div class="row"><span>Cómo se pagó</span><b>${esc(g.origen === "caja" ? "Desde la caja (efectivo)" : g.m || "")}</b></div>${g.proveedor ? `<div class="row"><span>A quién</span><b>${esc(g.proveedor)}</b></div>` : ""}
+  ${g.origen === "gasto" ? `<div class="btns" style="margin-top:14px"><button class="btn pri" style="flex:1" data-act="fechaGasto" data-id="${esc(g.id)}">${ic("calendario", 18)} Cambiar el día</button><button class="btn ghost" style="flex:1" data-act="borrarGasto" data-id="${esc(g.id)}">${ic("x", 18)} Borrar</button></div>` : `<p class="small muted" style="margin:12px 0 0">Se anotó en la caja («Pagué algo»): su día es el de esa caja y no se puede cambiar aquí.</p>`}`); };
 ACT.verBalance = () => { S.verBalance = !S.verBalance; draw(); };
 /* cambiar el día de un gasto: para que quede en el mes al que corresponde (p. ej. el arriendo pagado el 1 con la plata del mes anterior) */
 const minFechaGasto = () => { const c = cortesPurga().gastos; return typeof c === "string" && c ? c : ""; };
@@ -4559,9 +4578,11 @@ function liquidezHTML() {
     ${!L.conSaldo ? `<div class="notice" style="margin-top:12px">Este total no incluye la plata que ya tenían antes del ${esc(diaMesLiq(L.desde))}. Para saber la plata real, cuenten el efectivo y miren los saldos del banco y de Nequi, y anótenlos: desde ahí OLI sigue la cuenta sola.</div>` : ""}
     ${L.incompleto ? `<div class="notice bad" style="margin-top:12px">${L.conSaldo ? `<b>Vuelvan a contar la plata.</b> La cuenta empieza el ${esc(diaMesLiq(L.desde))} y este equipo solo guarda los últimos ${HIST_DIAS} días de ventas: ya falta información.` : `Este equipo guarda los últimos ${HIST_DIAS} días de ventas: lo de antes no está en esta cuenta.`}</div>` : ""}
     ${L.sinAnotar ? `<div class="notice" style="margin-top:12px">Al cerrar caja (${esc(L.sinAnotarF.map(diaMesLiq).join(", "))}) faltaron ${fmt(L.sinAnotar)} marcados como «Gasto sin anotar»: aquí no se restan. Si ese gasto todavía no está en Dinero, anótenlo en «Registrar gasto»; si ya lo anotaron, no hagan nada más.</div>` : ""}
+    ${L.otrosRet || L.otrosIng || L.retDueno || L.nCompras ? `<details class="liq-det"><summary>Notas sobre este número</summary>` : ""}
     ${L.otrosRet || L.otrosIng ? `<p class="small muted" style="margin:10px 0 0">${L.otrosRet ? "Salieron " + fmt(L.otrosRet) + " de la caja" : ""}${L.otrosRet && L.otrosIng ? " y entraron " + fmt(L.otrosIng) : L.otrosIng ? "Entraron " + fmt(L.otrosIng) + " a la caja" : ""} por «Otro»: no se suman ni se restan porque no se sabe qué fue. Si fue un pago, anótenlo como gasto (una sola vez); si la plata ya no está, vuelvan a contar.</p>` : ""}
     ${L.retDueno ? `<p class="small muted" style="margin:10px 0 0">El dueño sacó ${fmt(L.retDueno)} de la caja en este tiempo y aquí se sigue contando como plata del negocio. Si se usó en algo del negocio, anótenlo como gasto; si fue para repartir, anótenlo en «Repartir utilidades».</p>` : ""}
     ${L.nCompras ? `<p class="small muted" style="margin:10px 0 0">Compras recibidas en este tiempo: ${fmt(L.compras)} (${L.nCompras}). No se restan porque OLI no sabe si ya se pagaron: si ya las pagaron y no las anotaron como gasto, anótenlas como gasto.</p>` : ""}
+    ${L.otrosRet || L.otrosIng || L.retDueno || L.nCompras ? `</details>` : ""}
     ${debeCuadre(L) ? `<div class="notice" style="margin-top:12px"><b>Empezó un mes nuevo.</b> Hagan el cuadre: cuenten la plata y anótenla. Si van a repartir utilidades, háganlo después del cuadre. Así cada mes empieza limpio y no se arrastra nada.</div>` : ""}
     <div class="btns" style="margin-top:12px"><button class="btn ${debeCuadre(L) || !L.conSaldo ? "pri" : "ghost"} sm" data-act="contarPlata">${ic("moneda", 16)} Hacer el cuadre del mes</button><button class="btn ghost sm" data-act="repartir">${ic("moneda", 16)} Repartir utilidades</button></div>
   </div>`;
@@ -4612,7 +4633,7 @@ function fijosHTML() {
   const t = S.today, fs = fijosMes(firstOfMonth(t), t); if (!fs.length) return "";
   const falta = sum(fs, x => x.falta);
   return `<div class="card"><h3>Gastos fijos de este mes</h3><p class="small muted" style="margin-top:-4px">${falta ? "Anótenlos cuando los paguen: si no se anotan, la plata no cuadra y la utilidad sale más alta de lo real." : "Todos los gastos fijos del mes están anotados."}</p>
-    ${fs.map(x => `<div class="row" style="align-items:center"><div class="l"><b>${esc(x.n)}</b><div class="small muted">${x.pagado ? "Anotado " + fmt(x.pagado) + " de " + fmt(x.v) : "Del plan: " + fmt(x.v)}</div></div>${x.falta ? `<button class="btn ghost sm" data-act="pagarFijo" data-n="${esc(x.n)}">Anotar pago</button>` : `<span class="pill ok">${ic("ok", 14)} Listo</span>`}</div>`).join("")}
+    ${fs.map(x => `<div class="row" style="align-items:center"><div class="l"><b>${esc(x.n)}</b><div class="small muted">${x.pagado ? "Anotado " + fmt(x.pagado) + " de " + fmt(x.v) : "Del plan: " + fmt(x.v)}</div></div>${x.falta ? `<button class="btn ghost sm" style="white-space:nowrap" data-act="pagarFijo" data-n="${esc(x.n)}">Anotar pago</button>` : `<span class="pill ok">${ic("ok", 14)} Listo</span>`}</div>`).join("")}
     ${falta ? `<p class="small" style="margin:8px 0 0">Falta anotar <b>${fmt(falta)}</b>.</p>` : ""}<button class="lnk" style="margin-top:6px" data-act="editFijos">Cambiar los gastos fijos</button></div>`;
 }
 ACT.pagarFijo = (el, d) => { const x = fijosMes(firstOfMonth(S.today), S.today).find(f => f.n === d.n); if (!x) return; S.gastoPre = {valor: x.falta, cat: x.cat || "Otros", desc: x.n, fijo: x.n}; ACT.nuevoGasto(); };

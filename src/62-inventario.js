@@ -73,7 +73,7 @@ function movimientosVista() {
 VIEWS.inventario = () => {
   const adm = esAdmin(), tabs = adm ? [["resumen", "Resumen"], ["productos", "Productos"], ["insumos", "Insumos"], ["movimientos", "Movimientos"]] : [["resumen", "Resumen"], ["productos", "Productos"]];
   if (!tabs.some(t => t[0] === S.invTab)) S.invTab = "resumen";
-  const accion = adm ? `<div class="btns"><button class="btn pri" data-act="entrada" data-id="">${ic("plus", 18)} LLEGÓ MERCANCÍA</button><button class="btn ghost" data-act="novedad">${ic("merma", 18)} Novedad</button></div>` : `<button class="btn pri xl" data-act="novedad">${ic("merma", 18)} REPORTAR NOVEDAD</button>`;
+  const accion = adm ? `<div class="btns"><button class="btn pri" data-act="entrada" data-id="">${ic("plus", 18)} LLEGÓ MERCANCÍA</button><button class="btn ghost" data-act="novedad">${ic("editar", 18)} Novedad</button></div>` : `<button class="btn pri xl" data-act="novedad">${ic("editar", 18)} REPORTAR NOVEDAD</button>`;
   const cuerpo = S.invTab === "resumen" ? resumenInventario() : S.invTab === "productos" ? listaInventario("terminado") : S.invTab === "insumos" ? listaInventario("insumo") : movimientosVista();
   return cabecera("Inventario", "Lo que hay ahora. Cada venta lo descuenta sola.", accion) + `<div class="seg" style="margin-bottom:14px">${tabs.map(([k, l]) => `<button data-act="invTab" data-v="${k}" aria-pressed="${S.invTab === k}">${l}</button>`).join("")}</div>` + cuerpo;
 };

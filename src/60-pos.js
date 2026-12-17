@@ -145,10 +145,15 @@ function cajaCardHTML(c, mia) {
 const CHECK_AP = [["caja", "Caja abierta con el efectivo inicial"], ["inv", "Revisé el inventario"], ["neveras", "Las neveras funcionan"], ["luces", "Prendí todas las luces"], ["musica", "Puse la música"], ["prods", "Los productos están disponibles"], ["limpieza", "El local está limpio"]];
 const CHECK_TARDE = [["luzAfuera", "Prendí la luz de afuera (a las 5:30 p. m.)"]];
 const CHECK_CI = [["caja", "Caja cerrada"], ["efectivo", "Efectivo contado"], ["inv", "Revisé el inventario"], ["mermas", "Anoté lo que se dañó"], ["novedades", "Anoté las novedades"]];
+/* listas plegables: queda abierta la que toca a esta hora y aún no está completa (o la que la persona abrió) */
+S.chkOpen = {};
+document.addEventListener("toggle", e => { const d = e.target; if (d && d.classList && d.classList.contains("chk")) S.chkOpen[d.dataset.g] = d.open; }, true);
+const chkToca = g => { const h = new Date().getHours(); return g === "apertura" ? h < 14 : g === "tarde" ? yaEsHoraDeLuz() : h >= 18; };
 function checklistHTML(grupo, items) {
-  const cl = checklistDe(S.today)[grupo] || {}, hechos = items.filter(([k]) => cl[k]).length;
-  return `<div class="card"><div class="row" style="padding-top:0"><h3 style="margin:0">${({apertura: "Al abrir", tarde: "En la tarde", cierre: "Al cerrar"})[grupo] || ""}</h3><span class="pill ${hechos === items.length ? "ok" : ""}">${hechos}/${items.length}</span></div>${items.map(([k, t]) => { const antes = grupo === "tarde" && !cl[k] && !yaEsHoraDeLuz();   // la luz de afuera se marca desde las 5:30 p. m. (si no, la alerta no saldría)
-    return `<label class="check" style="width:100%;padding:6px 0;min-height:48px${antes ? ";opacity:.6" : ""}"><input type="checkbox" data-act-change="check" data-g="${grupo}" data-k="${k}" ${cl[k] ? "checked" : ""} ${antes ? "disabled" : ""}> ${esc(t)}${antes ? ' <span class="xs muted">· se marca desde las 5:30 p. m.</span>' : ""}</label>`; }).join("")}</div>`;
+  const cl = checklistDe(S.today)[grupo] || {}, hechos = items.filter(([k]) => cl[k]).length, completa = hechos === items.length;
+  const abierta = grupo in S.chkOpen ? S.chkOpen[grupo] : !completa && chkToca(grupo);
+  return `<details class="card chk" data-g="${grupo}"${abierta ? " open" : ""}><summary><h3 style="margin:0">${({apertura: "Al abrir", tarde: "En la tarde", cierre: "Al cerrar"})[grupo] || ""}</h3><span class="pill ${completa ? "ok" : ""}">${completa ? ic("ok", 13) + " " : ""}${hechos}/${items.length}</span></summary><div class="chk-items">${items.map(([k, t]) => { const antes = grupo === "tarde" && !cl[k] && !yaEsHoraDeLuz();   // la luz de afuera se marca desde las 5:30 p. m. (si no, la alerta no saldría)
+    return `<label class="check" style="width:100%;padding:6px 0;min-height:48px${antes ? ";opacity:.6" : ""}"><input type="checkbox" data-act-change="check" data-g="${grupo}" data-k="${k}" ${cl[k] ? "checked" : ""} ${antes ? "disabled" : ""}> ${esc(t)}${antes ? ' <span class="xs muted">· se marca desde las 5:30 p. m.</span>' : ""}</label>`; }).join("")}</div></details>`;
 }
 document.addEventListener("change", e => { const t = e.target; if (t.dataset && t.dataset.actChange === "check") toggleChecklist(t.dataset.g, t.dataset.k).catch(err => toast(errMsg(err), true)); });
 const cajaPendiente = () => cajasAll().filter(x => x.dev === DEV.id && x.fecha < S.today && x.apertura && cajaEstado(x) === "abierta").sort((a, b) => b.fecha.localeCompare(a.fecha))[0] || null;
@@ -163,11 +168,12 @@ VIEWS.caja = () => {
   // el administrador ve todos los pagos por confirmar (la alerta los cuenta todos); la caja, los de los últimos 3 días
   const pend = ventasOk().filter(v => v.pend && (adm || v.fecha >= addDays(S.today, -3)));
   if (adm && S.cajaVista === "mes") return cabecera("Caja", "Acumulado del mes") + vistaCajaSeg() + cajaMesHTML();
+  const btnNovedad = `<button class="btn ghost wide" style="margin-bottom:14px" data-act="novedad">${ic("editar", 18)} Reportar una novedad</button>`;
   return cabecera("Caja", "Hoy · " + diaLargo(S.today) + (DEV.nombre ? " · " + esc(DEV.nombre) : "")) + (adm ? vistaCajaSeg() : "") + avisoCajaPendiente() + (st === "sin" ? principal : cajaCardHTML(c, true)) +
+    (st === "abierta" ? `<div class="btns caja-movs" style="margin-bottom:10px"><button class="btn ghost" style="flex:1" data-act="movCaja" data-t="retiro">Sacar dinero</button><button class="btn ghost" style="flex:1" data-act="movCaja" data-t="ingreso">Entró dinero</button><button class="btn ghost" style="flex:1" data-act="movCaja" data-t="gasto">Pagué algo</button></div>` : "") + btnNovedad +
     (st !== "sin" ? checklistHTML("apertura", CHECK_AP) : "") + (st === "abierta" ? checklistHTML("tarde", CHECK_TARDE) + checklistHTML("cierre", CHECK_CI) : st === "cerrada" ? checklistHTML("cierre", CHECK_CI) : "") +
     (pend.length ? `<div class="card"><h3>Pagos por confirmar</h3><p class="small muted" style="margin-top:-4px">Mira el aviso de tu banco o billetera. Si ya llegó, toca “Ya llegó”.</p>${(adm ? pend : pend.slice(-8)).slice().reverse().map(v => `<div class="row"><div class="l"><b>${fmt(v.total)}</b> <span class="pill">${esc(v.m)}</span><div class="small muted">${v.fecha !== S.today ? diaCorto(v.fecha) + " " : ""}${hora(v.t)}${v.ref ? " · " + esc(v.ref) : ""}</div></div><button class="btn pri sm" data-act="ya" data-id="${esc(v.id)}">Ya llegó</button></div>`).join("")}</div>` : "") +
-    (st === "abierta" ? `<div class="btns" style="margin-bottom:14px"><button class="btn ghost" style="flex:1" data-act="movCaja" data-t="retiro">Sacar dinero</button><button class="btn ghost" style="flex:1" data-act="movCaja" data-t="ingreso">Entró dinero</button><button class="btn ghost" style="flex:1" data-act="movCaja" data-t="gasto">Pagué algo</button></div><button class="btn pri xl wide" data-act="cerrarCaja">${ic("lock", 22)} CERRAR CAJA</button>` : "") +
-    `<button class="btn ghost wide" style="margin-bottom:14px" data-act="novedad">${ic("merma", 18)} Reportar una novedad (se dañó algo, pasó algo)</button>` +
+    (st === "abierta" ? `<button class="btn pri xl wide" style="margin-bottom:14px" data-act="cerrarCaja">${ic("lock", 22)} CERRAR CAJA</button>` : "") +
     ventasHoyHTML() +
     (adm && todas.length ? `<h3>Otras cajas de hoy</h3>${todas.map(x => cajaCardHTML(x, false)).join("")}` : "");
 };
